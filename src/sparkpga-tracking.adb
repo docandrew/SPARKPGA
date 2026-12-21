@@ -118,12 +118,13 @@ package body SPARKPGA.Tracking with SPARK_Mode is
 
             if Gamma /= 0 then
                declare
-                  --  Avoid intermediate overflow: apply (Gamma * R / Unit_Scale) first,
-                  --  or keep precision for small Gamma via 2*Hz*(Gamma*Hz/Unit_Scale).
-                  G_Scale : constant I64 := Clamp_I64 (2 * Gamma * Hz, -2**42, 2**42);
-                  D_Ax    : constant I64 := ((G_Scale * Rx) / Unit_Scale) * Hz;
-                  D_Ay    : constant I64 := ((G_Scale * Ry) / Unit_Scale) * Hz;
-                  D_Az    : constant I64 := ((G_Scale * Rz) / Unit_Scale) * Hz;
+                  G_Scale : constant I64 := Clamp_I64 (2 * Gamma * Hz, 0, 2**30);
+                  D_Ax    : constant I64 :=
+                    Clamp_I64 (((G_Scale * Rx) / Unit_Scale) * Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+                  D_Ay    : constant I64 :=
+                    Clamp_I64 (((G_Scale * Ry) / Unit_Scale) * Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+                  D_Az    : constant I64 :=
+                    Clamp_I64 (((G_Scale * Rz) / Unit_Scale) * Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
                begin
                   T.Acc :=
                     (X => To_Coord (Raw (T.Acc.X) + D_Ax),
@@ -140,21 +141,26 @@ package body SPARKPGA.Tracking with SPARK_Mode is
       Lead_Ticks : Natural;
       Rate_Hz    : Sample_Rate_Hz) return Point
    is
-      N   : constant I64 := I64 (Lead_Ticks);
-      Hz  : constant I64 := I64 (Rate_Hz);
-      Hz2 : constant I64 := 2 * Hz * Hz;
+      N    : constant I64      := Clamp_I64 (I64 (Lead_Ticks), 0, 100_000);
+      Hz   : constant Rate_I64 := I64 (Rate_Hz);
+      Hz2  : constant I64      := 2 * Hz * Hz;
+      Vx   : constant I64      := Clamp_I64 ((Raw (T.Vel.X) * N) / Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Vy   : constant I64      := Clamp_I64 ((Raw (T.Vel.Y) * N) / Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Vz   : constant I64      := Clamp_I64 ((Raw (T.Vel.Z) * N) / Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+      A1x  : constant I64      := Clamp_I64 ((Raw (T.Acc.X) * N) / Hz2, -Coord_Raw_Limit, Coord_Raw_Limit);
+      A1y  : constant I64      := Clamp_I64 ((Raw (T.Acc.Y) * N) / Hz2, -Coord_Raw_Limit, Coord_Raw_Limit);
+      A1z  : constant I64      := Clamp_I64 ((Raw (T.Acc.Z) * N) / Hz2, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Ax   : constant I64      := Clamp_I64 (A1x * N, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Ay   : constant I64      := Clamp_I64 (A1y * N, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Az   : constant I64      := Clamp_I64 (A1z * N, -Coord_Raw_Limit, Coord_Raw_Limit);
    begin
       if not T.Initialized or else Lead_Ticks = 0 then
          return T.Pos;
       end if;
-      --  p(t + N/Hz) = Pos + Vel * N / Hz + Acc * N^2 / (2 * Hz^2)
       return
-        (X => To_Coord (Raw (T.Pos.X) + (Raw (T.Vel.X) * N) / Hz
-                        + ((Raw (T.Acc.X) * N) / Hz2) * N),
-         Y => To_Coord (Raw (T.Pos.Y) + (Raw (T.Vel.Y) * N) / Hz
-                        + ((Raw (T.Acc.Y) * N) / Hz2) * N),
-         Z => To_Coord (Raw (T.Pos.Z) + (Raw (T.Vel.Z) * N) / Hz
-                        + ((Raw (T.Acc.Z) * N) / Hz2) * N));
+        (X => To_Coord (Raw (T.Pos.X) + Vx + Ax),
+         Y => To_Coord (Raw (T.Pos.Y) + Vy + Ay),
+         Z => To_Coord (Raw (T.Pos.Z) + Vz + Az));
    end Predict_Position;
 
    function Line_Of_Sight (Chaser, Target : Point) return Vec3 is
@@ -194,30 +200,71 @@ package body SPARKPGA.Tracking with SPARK_Mode is
       TTI_Ticks    : out Natural;
       Solvable     : out Boolean)
    is
-      --  Solve: a * t^2 + 2 * b * t + c = 0, where:
-      --    D = Target_Pos - Chaser_Pos
-      --    a = ||V||^2 - S^2
-      --    b = D . V
-      --    c = ||D||^2
-      --  Scale D, V, S down by 2^8 (8.8 fixed-point, resolution 1/256 ~= 0.004)
-      --  so squares & discriminants stay comfortably within signed 64-bit!
-      Dx : constant I64 := (Raw (Target_Pos.X) - Raw (Chaser_Pos.X)) / 256;
-      Dy : constant I64 := (Raw (Target_Pos.Y) - Raw (Chaser_Pos.Y)) / 256;
-      Dz : constant I64 := (Raw (Target_Pos.Z) - Raw (Chaser_Pos.Z)) / 256;
-      Vx : constant I64 := Raw (Target_Vel.X) / 256;
-      Vy : constant I64 := Raw (Target_Vel.Y) / 256;
-      Vz : constant I64 := Raw (Target_Vel.Z) / 256;
-      S  : constant I64 := Raw (Chaser_Speed) / 256;
+      Dx : I64 := (Raw (Target_Pos.X) - Raw (Chaser_Pos.X)) / 256;
+      Dy : I64 := (Raw (Target_Pos.Y) - Raw (Chaser_Pos.Y)) / 256;
+      Dz : I64 := (Raw (Target_Pos.Z) - Raw (Chaser_Pos.Z)) / 256;
+      Vx : I64 := Raw (Target_Vel.X) / 256;
+      Vy : I64 := Raw (Target_Vel.Y) / 256;
+      Vz : I64 := Raw (Target_Vel.Z) / 256;
+      S  : I64 := Raw (Chaser_Speed) / 256;
 
-      A  : constant I64 := (Vx * Vx + Vy * Vy + Vz * Vz) - S * S;
-      B  : constant I64 := Dx * Vx + Dy * Vy + Dz * Vz;
-      C  : constant I64 := Dx * Dx + Dy * Dy + Dz * Dz;
+      subtype Coeff_30 is I64 range -2**30 .. 2**30;
+      subtype Quad_Num is I64 range -2**33 .. 2**33;
 
-      T_16 : I64; --  Time-to-intercept in 16.16 seconds
+      A, B, C : Coeff_30;
+      T_16    : I64; --  Time-to-intercept in 16.16 seconds
    begin
       Aim_Point := Target_Pos;
       TTI_Ticks := 0;
       Solvable  := False;
+
+      if S <= 0 then
+         return;
+      end if;
+
+      --  Uniformly scale (D, V, S) until every component <= 2^14 so A, B, C < 2^30
+      --  and discriminant B^2 - A*C < 2^61 (100% overflow-free in signed 64-bit!):
+      while abs Dx > 2**14 or else abs Dy > 2**14 or else abs Dz > 2**14
+        or else abs Vx > 2**14 or else abs Vy > 2**14 or else abs Vz > 2**14
+        or else S > 2**14
+      loop
+         pragma Loop_Variant
+           (Decreases => I64'Max (I64'Max (I64'Max (abs Dx, abs Dy), I64'Max (abs Dz, S)),
+                                  I64'Max (abs Vx, I64'Max (abs Vy, abs Vz))));
+         pragma Loop_Invariant (S >= 0);
+         Dx := Dx / 2;
+         Dy := Dy / 2;
+         Dz := Dz / 2;
+         Vx := Vx / 2;
+         Vy := Vy / 2;
+         Vz := Vz / 2;
+         S  := S / 2;
+      end loop;
+
+      declare
+         subtype Scaled_14 is I64 range -2**14 .. 2**14;
+         subtype Sq_28     is I64 range 0 .. 2**28;
+
+         Dx_S : constant Scaled_14 := Dx;
+         Dy_S : constant Scaled_14 := Dy;
+         Dz_S : constant Scaled_14 := Dz;
+         Vx_S : constant Scaled_14 := Vx;
+         Vy_S : constant Scaled_14 := Vy;
+         Vz_S : constant Scaled_14 := Vz;
+         S_S  : constant Scaled_14 := S;
+
+         Dx2 : constant Sq_28 := Dx_S * Dx_S;
+         Dy2 : constant Sq_28 := Dy_S * Dy_S;
+         Dz2 : constant Sq_28 := Dz_S * Dz_S;
+         Vx2 : constant Sq_28 := Vx_S * Vx_S;
+         Vy2 : constant Sq_28 := Vy_S * Vy_S;
+         Vz2 : constant Sq_28 := Vz_S * Vz_S;
+         S2  : constant Sq_28 := S_S * S_S;
+      begin
+         A := (Vx2 + Vy2 + Vz2) - S2;
+         B := Dx_S * Vx_S + Dy_S * Vy_S + Dz_S * Vz_S;
+         C := Dx2 + Dy2 + Dz2;
+      end;
 
       if S <= 0 then
          return;
@@ -228,52 +275,29 @@ package body SPARKPGA.Tracking with SPARK_Mode is
       end if;
 
       if abs A < 16 then
-         --  Near-equal speed (linear equation: 2*b*t + c = 0 -> t = -c / (2*b))
          if B >= 0 then
-            return; --  Target moving away at same speed
+            return;
          end if;
-         declare
-            Num : I64 := C;
-            Den : I64 := (-2) * B;
-         begin
-            while Num > 2**45 loop
-               pragma Loop_Variant (Decreases => Num);
-               Num := Num / 2;
-               Den := Den / 2;
-            end loop;
-            if Den <= 0 then
-               return;
-            end if;
-            T_16 := (Num * Coord_Scale) / Den;
-         end;
+         T_16 := Clamp_I64 ((C * Coord_Scale) / ((-2) * B), 0, 2**30);
       else
-         --  Quadratic reduced discriminant: disc = b^2 - a*c
          declare
             Disc : constant I64 := B * B - A * C;
-            Rt   : I64;
+            Rt   : Sqrt_Result_I64;
             T1   : I64;
             T2   : I64;
 
-            function Div_T16 (Num, Den : I64) return I64 is
-               N : I64 := Num;
-               D : I64 := Den;
+            function Div_T16 (Num : Quad_Num; Den : Coeff_30) return I64 is
+               N : Quad_Num := Num;
+               D : Coeff_30 := Den;
             begin
                if D < 0 then
                   N := -N;
                   D := -D;
                end if;
-               if D = 0 or else N < 0 then
+               if D <= 0 or else N < 0 then
                   return -1;
                end if;
-               while N > 2**45 loop
-                  pragma Loop_Variant (Decreases => N);
-                  N := N / 2;
-                  D := D / 2;
-               end loop;
-               if D = 0 then
-                  return -1;
-               end if;
-               return (N * Coord_Scale) / D;
+               return Clamp_I64 ((N * Coord_Scale) / D, 0, 2**30);
             end Div_T16;
          begin
             if Disc < 0 then
@@ -298,6 +322,7 @@ package body SPARKPGA.Tracking with SPARK_Mode is
       if T_16 < 0 then
          return;
       end if;
+      T_16 := Clamp_I64 (T_16, 0, 2**30);
 
       declare
          Ticks_I64 : constant I64 := (T_16 * I64 (Rate_Hz) + Coord_Scale / 2) / Coord_Scale;

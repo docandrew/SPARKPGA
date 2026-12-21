@@ -17,11 +17,11 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
    end Sensor_Ray_To_World;
 
    function Closest_Point_On_Ray (Pt : Point; R : Ray) return Point is
-      Dx : constant I64 := Raw (Pt.X) - Raw (R.Start.X);
-      Dy : constant I64 := Raw (Pt.Y) - Raw (R.Start.Y);
-      Dz : constant I64 := Raw (Pt.Z) - Raw (R.Start.Z);
+      Dx : constant I64 := (Raw (Pt.X) - Raw (R.Start.X)) / 2;
+      Dy : constant I64 := (Raw (Pt.Y) - Raw (R.Start.Y)) / 2;
+      Dz : constant I64 := (Raw (Pt.Z) - Raw (R.Start.Z)) / 2;
       T  : constant I64 :=
-        (Dx * Raw (R.Dir.X) + Dy * Raw (R.Dir.Y) + Dz * Raw (R.Dir.Z)) / Unit_Scale;
+        (Dx * Raw (R.Dir.X) + Dy * Raw (R.Dir.Y) + Dz * Raw (R.Dir.Z)) / (Unit_Scale / 2);
    begin
       if T <= 0 then
          return R.Start;
@@ -36,22 +36,21 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
       Valid      : out Boolean;
       Min_Spread : Spread := 0.00390625)
    is
-      --  Minimize || (O1 + t1*d1) - (O2 + t2*d2) ||^2 with unit d1, d2:
-      --    w0 = O1 - O2;  b = d1 . d2;  d = d1 . w0;  e = d2 . w0
-      --    denom = 1 - b^2  (= Spread(d1, d2)!)
-      --    t1 = (b*e - d) / denom
-      --    t2 = (e - b*d) / denom
       S_Cross : constant Spread := Vec_Spread (R1.Dir, R2.Dir);
-      B       : constant I64    := Raw (Dot (R1.Dir, R2.Dir)); --  2^28
-      W0x     : constant I64    := Raw (R1.Start.X) - Raw (R2.Start.X); --  2^16
-      W0y     : constant I64    := Raw (R1.Start.Y) - Raw (R2.Start.Y);
-      W0z     : constant I64    := Raw (R1.Start.Z) - Raw (R2.Start.Z);
+      B       : constant Raw_Unit := Raw (Dot (R1.Dir, R2.Dir));
+      W0x     : constant I64    := (Raw (R1.Start.X) - Raw (R2.Start.X)) / 2;
+      W0y     : constant I64    := (Raw (R1.Start.Y) - Raw (R2.Start.Y)) / 2;
+      W0z     : constant I64    := (Raw (R1.Start.Z) - Raw (R2.Start.Z)) / 2;
       D16     : constant I64    :=
-        (W0x * Raw (R1.Dir.X) + W0y * Raw (R1.Dir.Y) + W0z * Raw (R1.Dir.Z)) / Unit_Scale;
+        Clamp_I64
+          ((W0x * Raw (R1.Dir.X) + W0y * Raw (R1.Dir.Y) + W0z * Raw (R1.Dir.Z)) / (Unit_Scale / 2),
+           -2**32, 2**32);
       E16     : constant I64    :=
-        (W0x * Raw (R2.Dir.X) + W0y * Raw (R2.Dir.Y) + W0z * Raw (R2.Dir.Z)) / Unit_Scale;
+        Clamp_I64
+          ((W0x * Raw (R2.Dir.X) + W0y * Raw (R2.Dir.Y) + W0z * Raw (R2.Dir.Z)) / (Unit_Scale / 2),
+           -2**32, 2**32);
       B2      : constant I64    := (B * B) / Unit_Scale;
-      Den28   : constant I64    := Unit_Scale - B2; --  2^28
+      Den28   : constant I64    := Unit_Scale - B2;
    begin
       Position := Origin;
       Miss_Q   := 0.0;
@@ -62,24 +61,25 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
       end if;
 
       declare
-         Num1 : I64 := (B * E16) / Unit_Scale - D16; --  2^16
-         Num2 : I64 := E16 - (B * D16) / Unit_Scale; --  2^16
+         Num1 : I64 := (B * E16) / Unit_Scale - D16;
+         Num2 : I64 := E16 - (B * D16) / Unit_Scale;
          Den  : I64 := Den28;
          T1   : I64;
          T2   : I64;
       begin
          if Num1 <= 0 or else Num2 <= 0 then
-            return; --  Intersection is behind one or both sensors!
+            return;
          end if;
 
          while (Num1 > 2**34 or else Num2 > 2**34) and then Den > 2 loop
             pragma Loop_Variant (Decreases => Den);
+            pragma Loop_Invariant (Num1 >= 0 and then Num2 >= 0);
             Num1 := Num1 / 2;
             Num2 := Num2 / 2;
             Den  := Den / 2;
          end loop;
 
-         if Den <= 0 then
+         if Den <= 0 or else Num1 > 2**34 or else Num2 > 2**34 then
             return;
          end if;
 
@@ -133,8 +133,10 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
       declare
          Ex : constant Vec3 := Normalize (V12);
          I16 : constant I64 :=
-           (Raw (V13.X) * Raw (Ex.X) + Raw (V13.Y) * Raw (Ex.Y) + Raw (V13.Z) * Raw (Ex.Z))
-           / Unit_Scale;
+           Clamp_I64
+             ((Raw (V13.X) * Raw (Ex.X) + Raw (V13.Y) * Raw (Ex.Y) + Raw (V13.Z) * Raw (Ex.Z))
+              / Unit_Scale,
+              -Coord_Raw_Limit, Coord_Raw_Limit);
          Perp : constant Point :=
            (X => To_Coord (Raw (V13.X) - (I16 * Raw (Ex.X)) / Unit_Scale),
             Y => To_Coord (Raw (V13.Y) - (I16 * Raw (Ex.Y)) / Unit_Scale),
@@ -151,23 +153,27 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
             Ez0 : constant Vec3 := Normalize (Cross (Ex, Ey));
             Ez  : constant Vec3 := (if Raw (Dot (Ez0, Above_Side)) < 0 then -Ez0 else Ez0);
 
-            --  Scale distances down by 2^4 (12.12 fixed-point) for roomy 64-bit squares:
-            R1s : constant I64 := Raw (R1) / 16;
-            R2s : constant I64 := Raw (R2) / 16;
-            R3s : constant I64 := Raw (R3) / 16;
-            Ds    : constant I64 := D16 / 16;
-            I_Val : constant I64 := I16 / 16;
-            Js    : constant I64 := J16 / 16;
+            --  Scale distances down by 2^5 (11.11 fixed-point, <= 2^26) so squares <= 2^52
+            --  and all intermediate sums/products stay overflow-free in signed 64-bit:
+            R1s   : constant I64 := Raw (R1) / 32;
+            R2s   : constant I64 := Raw (R2) / 32;
+            R3s   : constant I64 := Raw (R3) / 32;
+            Ds    : constant I64 := D16 / 32;
+            I_Val : constant I64 := I16 / 32;
+            Js    : constant I64 := J16 / 32;
 
-            X12 : constant I64 := (R1s * R1s - R2s * R2s + Ds * Ds) / (2 * Ds);
-            Y12 : constant I64 :=
-              (R1s * R1s - R3s * R3s + I_Val * I_Val + Js * Js - 2 * I_Val * X12) / (2 * Js);
-            Z2  : constant I64 := R1s * R1s - X12 * X12 - Y12 * Y12;
-            Z12 : constant I64 := (if Z2 > 0 then Int_Sqrt_I64 (Z2) else 0);
+            X11 : constant I64 :=
+              Clamp_I64 ((R1s * R1s - R2s * R2s + Ds * Ds) / (2 * Ds), -2**26, 2**26);
+            Y11 : constant I64 :=
+              Clamp_I64
+                ((R1s * R1s - R3s * R3s + I_Val * I_Val + Js * Js - 2 * I_Val * X11) / (2 * Js),
+                 -2**26, 2**26);
+            Z2  : constant I64 := R1s * R1s - X11 * X11 - Y11 * Y11;
+            Z11 : constant I64 := (if Z2 > 0 then Int_Sqrt_I64 (Z2) else 0);
 
-            X16 : constant I64 := X12 * 16;
-            Y16 : constant I64 := Y12 * 16;
-            Z16 : constant I64 := Z12 * 16;
+            X16 : constant I64 := Clamp_I64 (X11 * 32, -Coord_Raw_Limit, Coord_Raw_Limit);
+            Y16 : constant I64 := Clamp_I64 (Y11 * 32, -Coord_Raw_Limit, Coord_Raw_Limit);
+            Z16 : constant I64 := Clamp_I64 (Z11 * 32, -Coord_Raw_Limit, Coord_Raw_Limit);
 
             P_Out : constant Point :=
               (X => To_Coord (Raw (A1.X) + (X16 * Raw (Ex.X) + Y16 * Raw (Ey.X) + Z16 * Raw (Ez.X))
@@ -260,47 +266,47 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
          A       : constant Point := Trk.Pos;
          B       : constant Point := Predict_Position (Trk, Horizon_Ticks, Rate_Hz);
          Scale30 : constant I64   := 2**30;
-         T_Enter : I64            := 0;
-         T_Exit  : I64            := Scale30;
+         T_Enter : Param_30       := 0;
+         T_Exit  : Param_30       := Scale30;
       begin
          for I in 1 .. Z.Count loop
             declare
-               DA  : constant I64 := Raw (Eval (Z.Planes (I), A));
-               DB  : constant I64 := Raw (Eval (Z.Planes (I), B));
-               Den : I64          := DA - DB;
-               Num : I64          := DA;
+               DA    : constant I64 := Raw (Eval (Z.Planes (I), A)) / 2;
+               DB    : constant I64 := Raw (Eval (Z.Planes (I), B)) / 2;
+               Den   : I64          := DA - DB;
+               Num   : I64          := DA;
                T_Hit : I64;
             begin
                if DA < 0 and then DB < 0 then
-                  return; --  Entire predicted segment stays outside this plane!
+                  return;
                elsif DA < 0 and then DB >= 0 then
-                  --  Entering plane (DA < 0, DB >= 0 -> Den < 0): flip signs
                   Den := -Den;
                   Num := -Num;
                   while Den > 2**32 or else abs Num > 2**32 loop
                      pragma Loop_Variant
                        (Decreases => (if Den >= abs Num then Den else abs Num));
+                     pragma Loop_Invariant (Den >= 0 and then Num >= 0);
                      Den := Den / 2;
                      Num := Num / 2;
                   end loop;
                   if Den > 0 then
-                     T_Hit := (Num * Scale30) / Den;
+                     T_Hit := Clamp_I64 ((Num * Scale30) / Den, 0, Scale30);
                      if T_Hit > T_Enter then
-                        T_Enter := T_Hit;
+                        T_Enter := Param_30 (T_Hit);
                      end if;
                   end if;
                elsif DA >= 0 and then DB < 0 then
-                  --  Exiting plane (DA >= 0, DB < 0 -> Den > 0)
                   while Den > 2**32 or else abs Num > 2**32 loop
                      pragma Loop_Variant
                        (Decreases => (if Den >= abs Num then Den else abs Num));
+                     pragma Loop_Invariant (Den >= 0 and then Num >= 0);
                      Den := Den / 2;
                      Num := Num / 2;
                   end loop;
                   if Den > 0 then
-                     T_Hit := (Num * Scale30) / Den;
+                     T_Hit := Clamp_I64 ((Num * Scale30) / Den, 0, Scale30);
                      if T_Hit < T_Exit then
-                        T_Exit := T_Hit;
+                        T_Exit := Param_30 (T_Hit);
                      end if;
                   end if;
                end if;
@@ -311,9 +317,9 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
          end loop;
 
          declare
-            DX    : constant I64 := Raw (B.X) - Raw (A.X);
-            DY    : constant I64 := Raw (B.Y) - Raw (A.Y);
-            DZ    : constant I64 := Raw (B.Z) - Raw (A.Z);
+            DX    : constant Raw_Delta_Coord := Raw (B.X) - Raw (A.X);
+            DY    : constant Raw_Delta_Coord := Raw (B.Y) - Raw (A.Y);
+            DZ    : constant Raw_Delta_Coord := Raw (B.Z) - Raw (A.Z);
             Entry_Pt : constant Point :=
               (X => To_Coord (Raw (A.X) + (DX * T_Enter) / Scale30),
                Y => To_Coord (Raw (A.Y) + (DY * T_Enter) / Scale30),
@@ -361,13 +367,19 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
       Rate_Hz   : Sample_Rate_Hz;
       Confirm_N : Positive)
    is
-      Hz    : constant I64   := I64 (Rate_Hz);
-      Alpha : constant I64   := Raw (Entry_Rec.State.Config.Alpha);
-      Beta  : constant I64   := Raw (Entry_Rec.State.Config.Beta);
-      Res_P : constant Point := Meas - Entry_Rec.State.Pos;
-      Rx    : constant I64   := Raw (Res_P.X);
-      Ry    : constant I64   := Raw (Res_P.Y);
-      Rz    : constant I64   := Raw (Res_P.Z);
+      Hz    : constant Rate_I64 := I64 (Rate_Hz);
+      Alpha : constant I64      := Clamp_I64 (Raw (Entry_Rec.State.Config.Alpha), 0, Unit_Scale);
+      Beta  : constant I64      := Clamp_I64 (Raw (Entry_Rec.State.Config.Beta),  0, Unit_Scale);
+      Res_P : constant Point    := Meas - Entry_Rec.State.Pos;
+      Rx    : constant Raw_Coord := Raw (Res_P.X);
+      Ry    : constant Raw_Coord := Raw (Res_P.Y);
+      Rz    : constant Raw_Coord := Raw (Res_P.Z);
+      Dvx   : constant I64      :=
+        Clamp_I64 (((Beta * Rx) / Unit_Scale) * Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Dvy   : constant I64      :=
+        Clamp_I64 (((Beta * Ry) / Unit_Scale) * Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
+      Dvz   : constant I64      :=
+        Clamp_I64 (((Beta * Rz) / Unit_Scale) * Hz, -Coord_Raw_Limit, Coord_Raw_Limit);
    begin
       --  Note: Begin_Frame already called Predict, so apply innovation directly!
       Entry_Rec.State.Last_Residual := Norm_Quadrance (Res_P);
@@ -379,9 +391,9 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
          Z => To_Coord (Raw (Entry_Rec.State.Pos.Z) + (Alpha * Rz) / Unit_Scale));
 
       Entry_Rec.State.Vel :=
-        (X => To_Coord (Raw (Entry_Rec.State.Vel.X) + ((Beta * Rx) / Unit_Scale) * Hz),
-         Y => To_Coord (Raw (Entry_Rec.State.Vel.Y) + ((Beta * Ry) / Unit_Scale) * Hz),
-         Z => To_Coord (Raw (Entry_Rec.State.Vel.Z) + ((Beta * Rz) / Unit_Scale) * Hz));
+        (X => To_Coord (Raw (Entry_Rec.State.Vel.X) + Dvx),
+         Y => To_Coord (Raw (Entry_Rec.State.Vel.Y) + Dvy),
+         Z => To_Coord (Raw (Entry_Rec.State.Vel.Z) + Dvz));
 
       if Entry_Rec.State.Update_Count < Natural'Last then
          Entry_Rec.State.Update_Count := Entry_Rec.State.Update_Count + 1;
@@ -529,6 +541,7 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
       Top_TTB  : Natural          := Natural'Last;
    begin
       for I in Track_Slot_Index loop
+         pragma Loop_Invariant (Conf_N < I and then Intr_N < I and then Warn_N < I);
          if M.Tracks (I).Status /= Track_Empty then
             if not M.Tracks (I).Updated_Frame then
                if M.Tracks (I).Miss_Streak < Natural'Last then

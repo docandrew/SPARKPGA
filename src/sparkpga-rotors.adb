@@ -82,15 +82,21 @@ package body SPARKPGA.Rotors with SPARK_Mode is
    function From_Axis_Slope (Axis : Vec3; Half_Slope : Unit) return Rotor is
       T20   : constant I64 := Raw (Half_Slope) / 256;
       One20 : constant I64 := 2**20;
-      Den20 : constant I64 := Int_Sqrt_I64 (One20 * One20 + T20 * T20);
-      Cos_H : constant I64 := (One20 * Unit_Scale) / Den20;
-      Sin_H : constant I64 := (T20   * Unit_Scale) / Den20;
+      Den20 : constant Sqrt_Result_I64 := Int_Sqrt_I64 (One20 * One20 + T20 * T20);
    begin
-      return
-        (S   => To_Unit (Cos_H),
-         E23 => To_Unit (-(Sin_H * Raw (Axis.X)) / Unit_Scale),
-         E31 => To_Unit (-(Sin_H * Raw (Axis.Y)) / Unit_Scale),
-         E12 => To_Unit (-(Sin_H * Raw (Axis.Z)) / Unit_Scale));
+      if Den20 = 0 then
+         return Identity;
+      end if;
+      declare
+         Cos_H : constant I64 := Clamp_I64 ((One20 * Unit_Scale) / Den20, 0, Unit_Scale);
+         Sin_H : constant I64 := Clamp_I64 ((T20   * Unit_Scale) / Den20, -Unit_Scale, Unit_Scale);
+      begin
+         return
+           (S   => To_Unit (Cos_H),
+            E23 => To_Unit (-(Sin_H * Raw (Axis.X)) / Unit_Scale),
+            E31 => To_Unit (-(Sin_H * Raw (Axis.Y)) / Unit_Scale),
+            E12 => To_Unit (-(Sin_H * Raw (Axis.Z)) / Unit_Scale));
+      end;
    end From_Axis_Slope;
 
    function From_To (From, To : Vec3) return Rotor is
@@ -160,16 +166,18 @@ package body SPARKPGA.Rotors with SPARK_Mode is
    end From_Angular_Step;
 
    function Apply (R : Rotor; V : Vec3) return Vec3 is
-      S  : constant I64 := Raw (R.S);
-      B1 : constant I64 := Raw (R.E23);
-      B2 : constant I64 := Raw (R.E31);
-      B3 : constant I64 := Raw (R.E12);
-      Vx : constant I64 := Raw (V.X);
-      Vy : constant I64 := Raw (V.Y);
-      Vz : constant I64 := Raw (V.Z);
-      Tx : constant I64 := (2 * (Vy * B3 - Vz * B2)) / Unit_Scale;
-      Ty : constant I64 := (2 * (Vz * B1 - Vx * B3)) / Unit_Scale;
-      Tz : constant I64 := (2 * (Vx * B2 - Vy * B1)) / Unit_Scale;
+      Half_Unit : constant I64 := Unit_Scale / 2;
+      Max_T     : constant I64 := 2**31;
+      S  : constant Raw_Unit := Raw (R.S);
+      B1 : constant Raw_Unit := Raw (R.E23);
+      B2 : constant Raw_Unit := Raw (R.E31);
+      B3 : constant Raw_Unit := Raw (R.E12);
+      Vx : constant Raw_Unit := Raw (V.X);
+      Vy : constant Raw_Unit := Raw (V.Y);
+      Vz : constant Raw_Unit := Raw (V.Z);
+      Tx : constant I64 := Clamp_I64 ((Vy * B3 - Vz * B2) / Half_Unit, -Max_T, Max_T);
+      Ty : constant I64 := Clamp_I64 ((Vz * B1 - Vx * B3) / Half_Unit, -Max_T, Max_T);
+      Tz : constant I64 := Clamp_I64 ((Vx * B2 - Vy * B1) / Half_Unit, -Max_T, Max_T);
       Rx : constant I64 := Vx + (S * Tx + (Ty * B3 - Tz * B2)) / Unit_Scale;
       Ry : constant I64 := Vy + (S * Ty + (Tz * B1 - Tx * B3)) / Unit_Scale;
       Rz : constant I64 := Vz + (S * Tz + (Tx * B2 - Ty * B1)) / Unit_Scale;
@@ -178,19 +186,22 @@ package body SPARKPGA.Rotors with SPARK_Mode is
    end Apply;
 
    function Apply (R : Rotor; P : Point) return Point is
-      S  : constant I64 := Raw (R.S);
-      B1 : constant I64 := Raw (R.E23);
-      B2 : constant I64 := Raw (R.E31);
-      B3 : constant I64 := Raw (R.E12);
-      Vx : constant I64 := Raw (P.X);
-      Vy : constant I64 := Raw (P.Y);
-      Vz : constant I64 := Raw (P.Z);
-      Tx : constant I64 := (2 * (Vy * B3 - Vz * B2)) / Unit_Scale;
-      Ty : constant I64 := (2 * (Vz * B1 - Vx * B3)) / Unit_Scale;
-      Tz : constant I64 := (2 * (Vx * B2 - Vy * B1)) / Unit_Scale;
-      Rx : constant I64 := Vx + (S * Tx + (Ty * B3 - Tz * B2)) / Unit_Scale;
-      Ry : constant I64 := Vy + (S * Ty + (Tz * B1 - Tx * B3)) / Unit_Scale;
-      Rz : constant I64 := Vz + (S * Tz + (Tx * B2 - Ty * B1)) / Unit_Scale;
+      Half_Unit : constant I64 := Unit_Scale / 2;
+      Max_H     : constant I64 := 2**31;
+      S  : constant Raw_Unit  := Raw (R.S);
+      B1 : constant Raw_Unit  := Raw (R.E23);
+      B2 : constant Raw_Unit  := Raw (R.E31);
+      B3 : constant Raw_Unit  := Raw (R.E12);
+      Vx : constant Raw_Coord := Raw (P.X);
+      Vy : constant Raw_Coord := Raw (P.Y);
+      Vz : constant Raw_Coord := Raw (P.Z);
+      --  Half-t = (v x b) / Unit_Scale keeps every intermediate product < 2^61:
+      Hx : constant I64 := Clamp_I64 ((Vy * B3 - Vz * B2) / Unit_Scale, -Max_H, Max_H);
+      Hy : constant I64 := Clamp_I64 ((Vz * B1 - Vx * B3) / Unit_Scale, -Max_H, Max_H);
+      Hz : constant I64 := Clamp_I64 ((Vx * B2 - Vy * B1) / Unit_Scale, -Max_H, Max_H);
+      Rx : constant I64 := Vx + (S * Hx + (Hy * B3 - Hz * B2)) / Half_Unit;
+      Ry : constant I64 := Vy + (S * Hy + (Hz * B1 - Hx * B3)) / Half_Unit;
+      Rz : constant I64 := Vz + (S * Hz + (Hx * B2 - Hy * B1)) / Half_Unit;
    begin
       return (X => To_Coord (Rx), Y => To_Coord (Ry), Z => To_Coord (Rz));
    end Apply;
@@ -240,17 +251,23 @@ package body SPARKPGA.Rotors with SPARK_Mode is
       end if;
 
       declare
-         One20  : constant I64 := 2**20;
-         B_Len  : constant I64 := Int_Sqrt_I64 (B_Sq);
-         Den20  : constant I64 := Int_Sqrt_I64 (One20 * One20 + T20 * T20);
-         New_S  : constant I64 := (One20 * Unit_Scale) / Den20;
-         New_Bm : constant I64 := (T20   * Unit_Scale) / Den20;
+         One20 : constant I64             := 2**20;
+         B_Len : constant Sqrt_Result_I64 := Int_Sqrt_I64 (B_Sq);
+         Den20 : constant Sqrt_Result_I64 := Int_Sqrt_I64 (One20 * One20 + T20 * T20);
       begin
-         return
-           (S   => To_Unit (New_S),
-            E23 => To_Unit ((B120 * New_Bm) / B_Len),
-            E31 => To_Unit ((B220 * New_Bm) / B_Len),
-            E12 => To_Unit ((B320 * New_Bm) / B_Len));
+         if B_Len = 0 or else Den20 = 0 then
+            return Identity;
+         end if;
+         declare
+            New_S  : constant I64 := Clamp_I64 ((One20 * Unit_Scale) / Den20, 0, Unit_Scale);
+            New_Bm : constant I64 := Clamp_I64 ((T20   * Unit_Scale) / Den20, 0, Unit_Scale);
+         begin
+            return
+              (S   => To_Unit (New_S),
+               E23 => To_Unit ((B120 * New_Bm) / B_Len),
+               E31 => To_Unit ((B220 * New_Bm) / B_Len),
+               E12 => To_Unit ((B320 * New_Bm) / B_Len));
+         end;
       end;
    end Clamp_Slope;
 

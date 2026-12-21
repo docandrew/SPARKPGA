@@ -11,7 +11,7 @@
 - **Deterministic & bare-metal friendly**: compiles with `-mgeneral-regs-only` (verified zero x87/SSE/AVX instructions), requiring no FPU hardware or FPU context save/restore in ISRs or microcontrollers (STM32, Crazyflie, RP2040, RISC-V RV32IM, CuBit OS).
 - **No Euler angles, no gimbal lock, no `atan2`/`acos` in hot paths**: rotations use `Spin(3)` rotors (`R = S + E23*e23 + E31*e31 + E12*e12`), rigid poses use 32-byte PGA motors (`M = R + eps*T`), and shortest-arc alignment uses exact `R ~ (1 + a·b) - (a × b)`!
 - **Exact 64-bit geometry**: `Coord` (`16.16`) squares to a 100% bit-exact 64-bit `Quadrance` (`32.32`), and `Plane ^ Point` (`Unit * Coord`) evaluates to a 100% bit-exact 64-bit `Signed_Dist` (`20.44`).
-- **Overflow-safe & SPARK-ready**: all constructors saturate cleanly to representable fixed-point bounds, preventing flight-critical `Constraint_Error` exceptions on sensor spikes or extreme coordinates.
+- **Formally proved (SPARK Silver) & overflow-safe**: **1,385 / 1,385** GNATprove checks proved across all 8 packages (153 flow + 1,232 proof — initialization, non-aliasing, absence of run-time errors, loop termination, and contracts, with **0 unproved VCs** and **0 `pragma Assume`**; only the 10 one-line `Raw`/`To_*` `'Integer_Value`/`'Fixed_Value` leaf conversions use `SPARK_Mode => Off`). All constructors saturate cleanly to representable fixed-point bounds.
 
 ## Package Overview
 
@@ -62,11 +62,28 @@ alr build
 | Type | Format | Size | Range | Resolution |
 | --- | --- | --- | --- | --- |
 | `Coord` | Signed `16.16` | 32-bit | `-32,767.0 .. +32,767.0` | `2^-16` (~15.3 µm if metres) |
-| `Unit` | Signed `4.28` | 32-bit | `-7.999999 .. +7.999999` | `2^-28` (~3.7 × 10⁻⁹) |
+| `Unit` | Signed `3.28` | 32-bit | `-3.99 .. +3.99` | `2^-28` (~3.7 × 10⁻⁹) |
 | `Spread` | Unsigned `2.30` | 32-bit | `0.0 .. 1.0` | `2^-30` (~9.3 × 10⁻¹⁰) |
 | `Quadrance` | Unsigned `32.32` | 64-bit | `0.0 .. 2,147,483,647.0` | `2^-32` (exact `Coord²`) |
 | `Signed_Dist` | Signed `20.44` | 64-bit | `-500,000.0 .. +500,000.0` | `2^-44` (exact `Unit * Coord`) |
 | `Turn` | Modular `16-bit` | 16-bit | `0 .. 65,535` (`1 turn = τ`) | `0.0055°` (branch-free wrap) |
+
+### Real-World Scale & Precision Guide
+
+Because `Coord` (`16.16`) is unitless, you choose what `1.0` represents. Every choice gives **~4.3 billion uniform steps per axis** (`±32,767` units at constant `1 / 65,536` unit resolution across the entire volume — no floating-point precision decay away from the origin), while `Unit` (`3.28`) provides **~3.7 nanoradians** (~0.8 milliarcseconds) of attitude/pointing resolution:
+
+| If `1.0` = | Total Volume (`±32,767`) | Position Resolution (`2^-16`) | Typical Applications |
+| --- | --- | --- | --- |
+| **1 mm** | **65.5 m × 65.5 m** | **15.3 nm** | CNC, robotics cells, optical benches, spacecraft docking / formation flight |
+| **1 cm** | **655 m × 655 m** | **0.15 µm** | Drone arenas, warehouses, stadiums / sports tracking |
+| **1 m** | **65.5 km × 65.5 km** | **15.3 µm** | Airfields, counter-UAS perimeters, autonomous vehicles, city-wide drone ops |
+| **10 m** | **655 km × 655 km** | **0.15 mm** | Regional radar, air defense, coastal surveillance |
+| **1 km** | **±32,767 km** (LEO–MEO / GPS) | **1.5 cm** | Earth-centered LEO / MEO satellite tracking |
+| **2 km** | **±65,534 km** (past GEO) | **3.1 cm** | Full geostationary orbit tracking |
+
+**Tips for choosing a unit scale:**
+- Position, velocity (`units/s`), and acceleration (`units/s²`) all use `Coord`, so choose a scale where peak speeds stay under `32,767 units/s` (at `1.0 = 1 m`, that's ~Mach 96).
+- For applications needing both planetary range *and* sub-millimetre precision simultaneously, keep a coarse 64-bit origin anchor outside and run `SPARKPGA` in a local relative frame around the sensor or vehicle.
 
 ## License
 

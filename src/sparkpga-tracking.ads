@@ -25,9 +25,9 @@ package SPARKPGA.Tracking with Pure, SPARK_Mode is
    --    Max_Gate_Q: reject measurements whose squared residual exceeds Max_Gate_Q
    --                (0.0 disables outlier gating).
    type Tracker_Config is record
-      Alpha      : Unit      := 0.34375;   --  11 / 32
-      Beta       : Unit      := 0.078125;  --   5 / 64
-      Gamma      : Unit      := 0.0078125; --   1 / 128
+      Alpha      : Gain_Unit := 0.34375;   --  11 / 32
+      Beta       : Gain_Unit := 0.078125;  --   5 / 64
+      Gamma      : Gain_Unit := 0.0078125; --   1 / 128
       Max_Gate_Q : Quadrance := 0.0;
    end record;
 

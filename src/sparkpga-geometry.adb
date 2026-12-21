@@ -184,48 +184,73 @@ package body SPARKPGA.Geometry with SPARK_Mode is
      (Sqrt_Quadrance (Point_Quadrance (A, B)));
 
    function Vec_Cross (U, V : Vec3) return Spread is
-      Ux     : constant I64 := Raw (U.X) / 4_096;
-      Uy     : constant I64 := Raw (U.Y) / 4_096;
-      Uz     : constant I64 := Raw (U.Z) / 4_096;
-      Vx     : constant I64 := Raw (V.X) / 4_096;
-      Vy     : constant I64 := Raw (V.Y) / 4_096;
-      Vz     : constant I64 := Raw (V.Z) / 4_096;
-      Dot_UV : constant I64 := Ux * Vx + Uy * Vy + Uz * Vz;
-      Q_U    : constant I64 := Ux * Ux + Uy * Uy + Uz * Uz;
-      Q_V    : constant I64 := Vx * Vx + Vy * Vy + Vz * Vz;
-      Den    : constant I64 := (Q_U / 256) * (Q_V / 256);
-      Num    : I64;
+      subtype Comp_17 is I64 range -131_072 .. 131_072;
+      subtype Quad_28 is I64 range 0 .. 2**28;
+      subtype Dot_28  is I64 range -2**28 .. 2**28;
+
+      Ux     : constant Comp_17 := Raw (U.X) / 8_192;
+      Uy     : constant Comp_17 := Raw (U.Y) / 8_192;
+      Uz     : constant Comp_17 := Raw (U.Z) / 8_192;
+      Vx     : constant Comp_17 := Raw (V.X) / 8_192;
+      Vy     : constant Comp_17 := Raw (V.Y) / 8_192;
+      Vz     : constant Comp_17 := Raw (V.Z) / 8_192;
+      Dot_S  : constant Dot_28  := (Ux * Vx + Uy * Vy + Uz * Vz) / 256;
+      QU_S   : constant Quad_28 := (Ux * Ux + Uy * Uy + Uz * Uz) / 256;
+      QV_S   : constant Quad_28 := (Vx * Vx + Vy * Vy + Vz * Vz) / 256;
+      Den    : I64              := QU_S * QV_S;
+      Num    : I64              := Dot_S * Dot_S;
    begin
       if Den <= 0 then
          return 0.0;
       end if;
-      Num := (Dot_UV / 256) * (Dot_UV / 256);
       if Num >= Den then
          return 1.0;
+      end if;
+      while Den > 2**46 loop
+         pragma Loop_Variant (Decreases => Den);
+         pragma Loop_Invariant (Num >= 0 and then Num <= Den);
+         Den := Den / 2;
+         Num := Num / 2;
+      end loop;
+      if Den <= 0 then
+         return 0.0;
       end if;
       return To_Spread (((Num * 32_768) / Den) * 32_768);
    end Vec_Cross;
 
    function Vec_Spread (U, V : Vec3) return Spread is
-      Ux  : constant I64 := Raw (U.X) / 4_096;
-      Uy  : constant I64 := Raw (U.Y) / 4_096;
-      Uz  : constant I64 := Raw (U.Z) / 4_096;
-      Vx  : constant I64 := Raw (V.X) / 4_096;
-      Vy  : constant I64 := Raw (V.Y) / 4_096;
-      Vz  : constant I64 := Raw (V.Z) / 4_096;
-      Cx  : constant I64 := (Uy * Vz - Uz * Vy) / 256;
-      Cy  : constant I64 := (Uz * Vx - Ux * Vz) / 256;
-      Cz  : constant I64 := (Ux * Vy - Uy * Vx) / 256;
-      Q_U : constant I64 := Ux * Ux + Uy * Uy + Uz * Uz;
-      Q_V : constant I64 := Vx * Vx + Vy * Vy + Vz * Vz;
-      Den : constant I64 := (Q_U / 256) * (Q_V / 256);
-      Num : constant I64 := Cx * Cx + Cy * Cy + Cz * Cz;
+      subtype Comp_17  is I64 range -131_072 .. 131_072;
+      subtype Quad_28  is I64 range 0 .. 2**28;
+      subtype Cross_27 is I64 range -2**27 .. 2**27;
+
+      Ux   : constant Comp_17  := Raw (U.X) / 8_192;
+      Uy   : constant Comp_17  := Raw (U.Y) / 8_192;
+      Uz   : constant Comp_17  := Raw (U.Z) / 8_192;
+      Vx   : constant Comp_17  := Raw (V.X) / 8_192;
+      Vy   : constant Comp_17  := Raw (V.Y) / 8_192;
+      Vz   : constant Comp_17  := Raw (V.Z) / 8_192;
+      Cx   : constant Cross_27 := (Uy * Vz - Uz * Vy) / 256;
+      Cy   : constant Cross_27 := (Uz * Vx - Ux * Vz) / 256;
+      Cz   : constant Cross_27 := (Ux * Vy - Uy * Vx) / 256;
+      QU_S : constant Quad_28  := (Ux * Ux + Uy * Uy + Uz * Uz) / 256;
+      QV_S : constant Quad_28  := (Vx * Vx + Vy * Vy + Vz * Vz) / 256;
+      Den  : I64               := QU_S * QV_S;
+      Num  : I64               := Cx * Cx + Cy * Cy + Cz * Cz;
    begin
       if Den <= 0 then
          return 0.0;
       end if;
       if Num >= Den then
          return 1.0;
+      end if;
+      while Den > 2**46 loop
+         pragma Loop_Variant (Decreases => Den);
+         pragma Loop_Invariant (Num >= 0 and then Num <= Den);
+         Den := Den / 2;
+         Num := Num / 2;
+      end loop;
+      if Den <= 0 then
+         return 0.0;
       end if;
       return To_Spread (((Num * 32_768) / Den) * 32_768);
    end Vec_Spread;
@@ -261,7 +286,8 @@ package body SPARKPGA.Geometry with SPARK_Mode is
      (To_Coord (Raw (Eval (Pl, Pt)) / Unit_Scale));
 
    function Project_Onto_Plane (Pt : Point; Pl : Plane) return Point is
-      Dist : constant I64 := Raw (Eval (Pl, Pt)) / Unit_Scale;
+      Dist : constant I64 :=
+        Clamp_I64 (Raw (Eval (Pl, Pt)) / Unit_Scale, -Coord_Raw_Limit, Coord_Raw_Limit);
    begin
       return
         (X => To_Coord (Raw (Pt.X) - (Dist * Raw (Pl.A)) / Unit_Scale),
@@ -273,8 +299,8 @@ package body SPARKPGA.Geometry with SPARK_Mode is
      (A, B   : Point;
       DA, DB : Signed_Dist) return Point
    is
-      A_Raw   : I64 := Raw (DA);
-      Den     : I64 := A_Raw - Raw (DB);
+      A_Raw   : I64 := Raw (DA) / 2;
+      Den     : I64 := A_Raw - Raw (DB) / 2;
       T_30    : I64;
       DX      : constant I64 := Raw (B.X) - Raw (A.X);
       DY      : constant I64 := Raw (B.Y) - Raw (A.Y);
@@ -290,13 +316,14 @@ package body SPARKPGA.Geometry with SPARK_Mode is
       end if;
       while Den > 2**32 or else abs A_Raw > 2**32 loop
          pragma Loop_Variant (Decreases => (if Den >= abs A_Raw then Den else abs A_Raw));
+         pragma Loop_Invariant (Den >= 0);
          Den   := Den / 2;
          A_Raw := A_Raw / 2;
       end loop;
-      if Den = 0 then
+      if Den <= 0 then
          return A;
       end if;
-      T_30 := (A_Raw * Scale30) / Den;
+      T_30 := Clamp_I64 ((A_Raw * Scale30) / Den, -Scale30, Scale30);
       return
         (X => To_Coord (Raw (A.X) + (DX * T_30) / Scale30),
          Y => To_Coord (Raw (A.Y) + (DY * T_30) / Scale30),
@@ -396,51 +423,53 @@ package body SPARKPGA.Geometry with SPARK_Mode is
       T_Dist      : out Coord;
       Intersected : out Boolean)
    is
-      --  Solve ||(Start + t*Dir) - Center||^2 = Radius^2 with unit Dir:
-      --    M = Start - Center;  b = M . Dir;  c = Q(M) - Radius^2
-      --    disc = b^2 - c;  t = -b - sqrt(disc)  (or -b + sqrt(disc) if inside)
-      Mx  : constant I64 := Raw (R.Start.X) - Raw (Center.X);
-      My  : constant I64 := Raw (R.Start.Y) - Raw (Center.Y);
-      Mz  : constant I64 := Raw (R.Start.Z) - Raw (Center.Z);
-      B16 : constant I64 :=
-        (Mx * Raw (R.Dir.X) + My * Raw (R.Dir.Y) + Mz * Raw (R.Dir.Z)) / Unit_Scale;
-      Rad : constant I64 := Raw (Radius);
-      C32 : constant I64 := Mx * Mx + My * My + Mz * Mz - Rad * Rad;
-      D32 : constant I64 := B16 * B16 - C32;
-      S16 : I64;
-      T16 : I64;
+      --  Scale displacement & radius by 1/4 (14.14 fixed-point) so M^2 and B^2 - C
+      --  never overflow signed 64-bit for any points in [-32767..+32767]:
+      Mx  : constant I64 := (Raw (R.Start.X) - Raw (Center.X)) / 4;
+      My  : constant I64 := (Raw (R.Start.Y) - Raw (Center.Y)) / 4;
+      Mz  : constant I64 := (Raw (R.Start.Z) - Raw (Center.Z)) / 4;
+      B14 : constant I64 :=
+        Clamp_I64
+          ((Mx * Raw (R.Dir.X) + My * Raw (R.Dir.Y) + Mz * Raw (R.Dir.Z)) / Unit_Scale,
+           -2**30, 2**30);
+      Rad : constant I64 := Raw (Radius) / 4;
+      C28 : constant I64 := Mx * Mx + My * My + Mz * Mz - Rad * Rad;
+      D28 : constant I64 := B14 * B14 - C28;
+      S14 : I64;
+      T14 : I64;
    begin
-      if Rad <= 0 or else D32 < 0 then
+      if Rad <= 0 or else D28 < 0 then
          Hit         := Origin;
          T_Dist      := 0.0;
          Intersected := False;
          return;
       end if;
 
-      S16 := Int_Sqrt_I64 (D32);
-      T16 := -B16 - S16;
-      if T16 < 0 then
-         T16 := -B16 + S16;
+      S14 := Int_Sqrt_I64 (D28);
+      T14 := -B14 - S14;
+      if T14 < 0 then
+         T14 := -B14 + S14;
       end if;
-      if T16 < 0 or else T16 > Coord_Raw_Limit then
+      if T14 < 0 or else T14 > Coord_Raw_Limit / 4 then
          Hit         := Origin;
          T_Dist      := 0.0;
          Intersected := False;
          return;
       end if;
 
-      T_Dist      := To_Coord (T16);
+      T_Dist      := To_Coord (T14 * 4);
       Hit         := Advance (R.Start, R.Dir, T_Dist);
       Intersected := True;
    end Meet_Ray_Sphere;
 
    function Closest_Point_On_Segment (Pt, A, B : Point) return Point is
-      ABx : constant I64 := Raw (B.X) - Raw (A.X);
-      ABy : constant I64 := Raw (B.Y) - Raw (A.Y);
-      ABz : constant I64 := Raw (B.Z) - Raw (A.Z);
-      APx : constant I64 := Raw (Pt.X) - Raw (A.X);
-      APy : constant I64 := Raw (Pt.Y) - Raw (A.Y);
-      APz : constant I64 := Raw (Pt.Z) - Raw (A.Z);
+      --  Downshift deltas by 4 (14.14) so 3-term squared norms never overflow I64:
+      ABx : constant I64 := (Raw (B.X) - Raw (A.X)) / 4;
+      ABy : constant I64 := (Raw (B.Y) - Raw (A.Y)) / 4;
+      ABz : constant I64 := (Raw (B.Z) - Raw (A.Z)) / 4;
+      APx : constant I64 := (Raw (Pt.X) - Raw (A.X)) / 4;
+      APy : constant I64 := (Raw (Pt.Y) - Raw (A.Y)) / 4;
+      APz : constant I64 := (Raw (Pt.Z) - Raw (A.Z)) / 4;
       Den : I64          := ABx * ABx + ABy * ABy + ABz * ABz;
       Num : I64          := APx * ABx + APy * ABy + APz * ABz;
       T28 : I64;
@@ -452,17 +481,18 @@ package body SPARKPGA.Geometry with SPARK_Mode is
       end if;
       while Den > 2**34 loop
          pragma Loop_Variant (Decreases => Den);
+         pragma Loop_Invariant (Num >= 0 and then Num <= Den);
          Den := Den / 2;
          Num := Num / 2;
       end loop;
-      if Den = 0 then
+      if Den <= 0 then
          return A;
       end if;
-      T28 := (Num * Unit_Scale) / Den;
+      T28 := Clamp_I64 ((Num * Unit_Scale) / Den, 0, Unit_Scale);
       return
-        (X => To_Coord (Raw (A.X) + (ABx * T28) / Unit_Scale),
-         Y => To_Coord (Raw (A.Y) + (ABy * T28) / Unit_Scale),
-         Z => To_Coord (Raw (A.Z) + (ABz * T28) / Unit_Scale));
+        (X => To_Coord (Raw (A.X) + ((Raw (B.X) - Raw (A.X)) * T28) / Unit_Scale),
+         Y => To_Coord (Raw (A.Y) + ((Raw (B.Y) - Raw (A.Y)) * T28) / Unit_Scale),
+         Z => To_Coord (Raw (A.Z) + ((Raw (B.Z) - Raw (A.Z)) * T28) / Unit_Scale));
    end Closest_Point_On_Segment;
 
 end SPARKPGA.Geometry;

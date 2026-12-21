@@ -12,15 +12,15 @@ build:
 	$(GPRBUILD) -p -j0 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga.gpr
 
 test: build
-	$(GPRBUILD) -p -j0 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr test_sparkpga.adb
+	$(GPRBUILD) -p -j1 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr test_sparkpga.adb
 	./bin/test_sparkpga
 
 bench:
-	$(GPRBUILD) -p -j0 -XSPARKPGA_BUILD_MODE=release -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr bench_sparkpga.adb
+	$(GPRBUILD) -p -j1 -XSPARKPGA_BUILD_MODE=release -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr bench_sparkpga.adb
 	./bin/bench_sparkpga
 
 examples: build
-	$(GPRBUILD) -p -j0 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr example_drone_fc.adb example_target_tracker.adb example_sensor_fusion.adb
+	$(GPRBUILD) -p -j1 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr example_drone_fc.adb example_target_tracker.adb example_sensor_fusion.adb
 	./bin/example_drone_fc
 	./bin/example_target_tracker
 	./bin/example_sensor_fusion
@@ -35,8 +35,7 @@ check-no-fpu: build
 	fi
 
 prove:
-	$(GNATPROVE) -P sparkpga.gpr -XSPARKPGA_BUILD_MODE=prove -XSPARKPGA_ARCH=generic --mode=flow
-	$(GNATPROVE) -P sparkpga.gpr -XSPARKPGA_BUILD_MODE=prove -XSPARKPGA_ARCH=generic --level=2
+	$(GNATPROVE) -P sparkpga.gpr -XSPARKPGA_BUILD_MODE=prove -XSPARKPGA_ARCH=generic --level=1 --timeout=10 -j0
 
 clean:
 	rm -rf obj lib bin gnatprove

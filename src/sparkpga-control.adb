@@ -41,7 +41,8 @@ package body SPARKPGA.Control with SPARK_Mode is
                      Was_Clamped := True;
                      Moved       := True;
                      declare
-                        Pen_16 : constant I64 := (-Dist_44) / Unit_Scale;
+                        Pen_16 : constant I64 :=
+                          Clamp_I64 ((-Dist_44) / Unit_Scale, 0, Coord_Raw_Limit);
                      begin
                         P :=
                           (X => To_Coord (Raw (P.X) + (Pen_16 * Raw (Fences (I).A)) / Unit_Scale),

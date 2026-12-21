@@ -418,15 +418,15 @@ Sensor_Fusion.End_Frame (MT, Keep_Out, Horizon_Ticks => 25, Rate_Hz => 20);`
 
   const BENCHMARKS = [
     { name: "Plane.Eval (64-bit exact)", ns: 11, ops: "~90M ops/sec", note: "Exact 2^-44 PGA outer product P ^ X" },
+    { name: "Vec_Spread (RationalTrig)", ns: 16, ops: "~62M ops/sec", note: "Exact sin^2(theta), zero trig/sqrt" },
     { name: "Rotor.Apply (Point)",       ns: 17, ops: "~58M ops/sec", note: "Full 3D sandwich rotation R * P * ~R" },
-    { name: "Vec_Spread (RationalTrig)", ns: 17, ops: "~58M ops/sec", note: "Exact sin^2(theta), zero trig/sqrt" },
-    { name: "Rotor * Rotor + Renorm",    ns: 28, ops: "~35M ops/sec", note: "Composition + zero-sqrt Newton step" },
-    { name: "Motor * Motor",             ns: 53, ops: "~18M ops/sec", note: "Full 32-byte 6-DOF pose composition" },
-    { name: "Tracking.Update (3D ABG)",  ns: 70, ops: "~14M ops/sec", note: "3D predict + quadrance gate + update" },
-    { name: "Sensor_Fusion.Triangulate", ns: 77, ops: "~13M ops/sec", note: "Exact 3D skew-ray triangulation + miss Q" },
-    { name: "Control.PID + X-Quad Mix",  ns: 91, ops: "~11M ops/sec", note: "Spin(3) PID + 4-motor DShot mixer" },
-    { name: "Sensor_Fusion.Zone_Threat", ns: 162, ops: "~6.1M ops/sec", note: "6-plane exact 64-bit predictive breach test" },
-    { name: "Estimators.Update_IMU",     ns: 218, ops: "~4.6M ops/sec", note: "6-DOF Spin(3) fusion + bias observer" }
+    { name: "Rotor * Rotor + Renorm",    ns: 30, ops: "~33M ops/sec", note: "Composition + zero-sqrt Newton step" },
+    { name: "Motor * Motor",             ns: 50, ops: "~20M ops/sec", note: "Full 32-byte 6-DOF pose composition" },
+    { name: "Tracking.Update (3D ABG)",  ns: 65, ops: "~15M ops/sec", note: "3D predict + quadrance gate + update" },
+    { name: "Sensor_Fusion.Triangulate", ns: 75, ops: "~13M ops/sec", note: "Exact 3D skew-ray triangulation + miss Q" },
+    { name: "Control.PID + X-Quad Mix",  ns: 88, ops: "~11M ops/sec", note: "Spin(3) PID + 4-motor DShot mixer" },
+    { name: "Sensor_Fusion.Zone_Threat", ns: 163, ops: "~6.1M ops/sec", note: "6-plane exact 64-bit predictive breach test" },
+    { name: "Estimators.Update_IMU",     ns: 217, ops: "~4.6M ops/sec", note: "6-DOF Spin(3) fusion + bias observer" }
   ];
 
   /* ---- State ---- */

@@ -43,7 +43,7 @@ package SPARKPGA.Estimators with Pure, SPARK_Mode is
       --  Gyro bias integral shift (larger = slower bias adaptation).
       Bias_Gain_Shift   : Gain_Shift   := 6;
       --  Maximum learned gyro bias magnitude per axis (rad/s in 16.16 Coord).
-      Max_Bias_RadS     : Coord        := 1.0;
+      Max_Bias_RadS     : Nonneg_Coord := 1.0;
    end record;
 
    Default_IMU_Config : constant IMU_Config := (others => <>);

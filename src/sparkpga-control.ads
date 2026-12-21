@@ -52,17 +52,17 @@ package SPARKPGA.Control with Pure, SPARK_Mode is
    ---------------------------------------------------------------------------
 
    type PID_Gains is record
-      Kp_Roll   : Coord := 32.0;
-      Ki_Roll   : Coord := 8.0;
-      Kd_Roll   : Coord := 11.0;
-      Kp_Yaw    : Coord := 24.0;
-      Ki_Yaw    : Coord := 6.0;
-      Kd_Yaw    : Coord := 10.0;
-      Kp_Pitch  : Coord := 32.0;
-      Ki_Pitch  : Coord := 8.0;
-      Kd_Pitch  : Coord := 11.0;
-      Max_Int   : Coord := 0.25;  --  Anti-windup integral clamp (rad*s)
-      Max_Out   : Coord := 64.0;  --  Torque command saturation
+      Kp_Roll   : Gain_Coord   := 32.0;
+      Ki_Roll   : Gain_Coord   := 8.0;
+      Kd_Roll   : Gain_Coord   := 11.0;
+      Kp_Yaw    : Gain_Coord   := 24.0;
+      Ki_Yaw    : Gain_Coord   := 6.0;
+      Kd_Yaw    : Gain_Coord   := 10.0;
+      Kp_Pitch  : Gain_Coord   := 32.0;
+      Ki_Pitch  : Gain_Coord   := 8.0;
+      Kd_Pitch  : Gain_Coord   := 11.0;
+      Max_Int   : Nonneg_Coord := 0.25;  --  Anti-windup integral clamp (rad*s)
+      Max_Out   : Nonneg_Coord := 64.0;  --  Torque command saturation
    end record;
 
    Default_PID_Gains : constant PID_Gains := (others => <>);

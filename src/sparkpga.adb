@@ -41,30 +41,30 @@ package body SPARKPGA with SPARK_Mode is
    end Clamp_Unit;
 
    --  GNAT fixed-point integer-value conversions are isolated in these tiny
-   --  saturating leaf functions so all callers remain clean and overflow-safe.
-   function Raw (V : Coord) return I64 with SPARK_Mode => Off is
+   --  saturating leaf functions so all callers receive tight domain subtypes.
+   function Raw (V : Coord) return Raw_Coord with SPARK_Mode => Off is
    begin
-      return I64'Integer_Value (V);
+      return Raw_Coord (I64'Integer_Value (V));
    end Raw;
 
-   function Raw (V : Unit) return I64 with SPARK_Mode => Off is
+   function Raw (V : Unit) return Raw_Unit with SPARK_Mode => Off is
    begin
-      return I64'Integer_Value (V);
+      return Raw_Unit (I64'Integer_Value (V));
    end Raw;
 
-   function Raw (V : Spread) return I64 with SPARK_Mode => Off is
+   function Raw (V : Spread) return Raw_Spread with SPARK_Mode => Off is
    begin
-      return I64'Integer_Value (V);
+      return Raw_Spread (I64'Integer_Value (V));
    end Raw;
 
-   function Raw (V : Quadrance) return I64 with SPARK_Mode => Off is
+   function Raw (V : Quadrance) return Raw_Quadrance with SPARK_Mode => Off is
    begin
-      return I64'Integer_Value (V);
+      return Raw_Quadrance (I64'Integer_Value (V));
    end Raw;
 
-   function Raw (V : Signed_Dist) return I64 with SPARK_Mode => Off is
+   function Raw (V : Signed_Dist) return Raw_Signed_Dist with SPARK_Mode => Off is
    begin
-      return I64'Integer_Value (V);
+      return Raw_Signed_Dist (I64'Integer_Value (V));
    end Raw;
 
    function To_Coord (V : I64) return Coord with SPARK_Mode => Off is
@@ -125,7 +125,7 @@ package body SPARKPGA with SPARK_Mode is
 
       while Bit /= 0 loop
          pragma Loop_Variant (Decreases => Bit);
-         if X >= Res + Bit then
+         if Bit <= U64'Last - Res and then X >= Res + Bit then
             X   := X - (Res + Bit);
             Res := Interfaces.Shift_Right (Res, 1) + Bit;
          else
@@ -134,15 +134,23 @@ package body SPARKPGA with SPARK_Mode is
          Bit := Interfaces.Shift_Right (Bit, 2);
       end loop;
 
+      if Res > U64 (U32'Last) then
+         return U32'Last;
+      end if;
       return U32 (Res);
    end Int_Sqrt;
 
-   function Int_Sqrt_I64 (N : I64) return I64 is
+   function Int_Sqrt_I64 (N : I64) return Sqrt_Result_I64 is
+      R : U32;
    begin
       if N <= 0 then
          return 0;
       end if;
-      return I64 (Int_Sqrt (U64 (N)));
+      R := Int_Sqrt (U64 (N));
+      if I64 (R) > Sqrt_Result_I64'Last then
+         return Sqrt_Result_I64'Last;
+      end if;
+      return Sqrt_Result_I64 (R);
    end Int_Sqrt_I64;
 
    function Sin (A : Turn) return Unit is
@@ -169,10 +177,15 @@ package body SPARKPGA with SPARK_Mode is
 
       X   := I64 (Q) * 16_384; --  Q in [0..16384] -> u in [0..2^28]
       X2  := (X * X) / Unit_Scale;
+      pragma Assert (X in 0 .. Unit_Scale and then X2 in 0 .. Unit_Scale);
       Res := C7 - (X2 * C9) / Unit_Scale;
+      pragma Assert (Res in 0 .. C7);
       Res := C5 - (X2 * Res) / Unit_Scale;
+      pragma Assert (Res in 0 .. C5);
       Res := C3 - (X2 * Res) / Unit_Scale;
+      pragma Assert (Res in 0 .. C3);
       Res := C1 - (X2 * Res) / Unit_Scale;
+      pragma Assert (Res in 0 .. C1);
       Res := (X * Res) / Unit_Scale;
 
       if Res > Unit_Scale then
@@ -190,17 +203,12 @@ package body SPARKPGA with SPARK_Mode is
    end Cos;
 
    function Atan2_Turn (Y, X : Coord) return Turn is
-      Yr : constant I64 := Raw (Y);
-      Xr : constant I64 := Raw (X);
-      Ay : constant I64 := abs Yr;
-      Ax : constant I64 := abs Xr;
-      R  : I64;
-      R2 : I64;
-      --  Octant rational polynomial for atan(u) / (2*pi) on u in [0, 1]:
-      --    atan(u)/(2*pi) ~= u * (0.1591549 - u^2 * (0.0530516 - u^2 * 0.0189))
-      --  Tuned on [0, 1] so u=1 hits 1/8 turn = 8192 exactly:
-      --    T(u) = u * (10430 - u^2 * (3104 - u^2 * 866)) / 2^16  (in Turn units)
-      --  where u is scaled by 2^16.
+      Yr  : constant Raw_Coord := Raw (Y);
+      Xr  : constant Raw_Coord := Raw (X);
+      Ay  : constant I64       := abs Yr;
+      Ax  : constant I64       := abs Xr;
+      R   : I64;
+      R2  : I64;
       Oct : I64;
       Ang : I64;
    begin
@@ -241,9 +249,8 @@ package body SPARKPGA with SPARK_Mode is
    end Atan2_Turn;
 
    function Sqrt_Quadrance (Q : Quadrance) return Coord is
-      R : constant I64 := Raw (Q);
+      R : constant Raw_Quadrance := Raw (Q);
    begin
-      --  Q is scaled by 2^32, so sqrt(Raw(Q)) is directly in 2^16 (Coord scale)!
       return To_Coord (Int_Sqrt_I64 (R));
    end Sqrt_Quadrance;
 

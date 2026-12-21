@@ -67,11 +67,11 @@ package body SPARKPGA.Estimators with SPARK_Mode is
             --  Predicted World_Up rotated into body frame (~Est_R * Up * Est_R):
             U_Est  : constant Vec3 := Apply (Rev (Est_R), Cfg.World_Up);
             --  Exact GA shortest-arc correction rotor aligning A_Meas -> U_Est:
-            R_Corr : constant Rotor := From_To (A_Meas, U_Est);
-            Sign_C : constant I64   := (if Raw (R_Corr.S) < 0 then -1 else 1);
-            B1_C   : constant I64   := (Sign_C * Raw (R_Corr.E23)) / Gain_D;
-            B2_C   : constant I64   := (Sign_C * Raw (R_Corr.E31)) / Gain_D;
-            B3_C   : constant I64   := (Sign_C * Raw (R_Corr.E12)) / Gain_D;
+            R_Corr : constant Rotor       := From_To (A_Meas, U_Est);
+            Sign_C : constant Sign_Factor := (if Raw (R_Corr.S) < 0 then -1 else 1);
+            B1_C   : constant I64         := (Sign_C * Raw (R_Corr.E23)) / Gain_D;
+            B2_C   : constant I64         := (Sign_C * Raw (R_Corr.E31)) / Gain_D;
+            B3_C   : constant I64         := (Sign_C * Raw (R_Corr.E12)) / Gain_D;
             R_Tiny : constant Rotor :=
               Renormalize
                 ((S   => 1.0,
@@ -119,9 +119,9 @@ package body SPARKPGA.Estimators with SPARK_Mode is
          M_U    : constant Vec3  := Normalize (M_Horiz);
          N_U    : constant Vec3  := Normalize (N_Horiz);
          --  World-frame yaw rotor rotating measured horizontal field onto Ref_North:
-         R_Yaw  : constant Rotor := From_To (M_U, N_U);
-         Sign_Y : constant I64   := (if Raw (R_Yaw.S) < 0 then -1 else 1);
-         R_Step : constant Rotor :=
+         R_Yaw  : constant Rotor       := From_To (M_U, N_U);
+         Sign_Y : constant Sign_Factor := (if Raw (R_Yaw.S) < 0 then -1 else 1);
+         R_Step : constant Rotor       :=
            Renormalize
              ((S   => 1.0,
                E23 => To_Unit ((Sign_Y * Raw (R_Yaw.E23)) / Gain_D),
