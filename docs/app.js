@@ -74,6 +74,21 @@ Tracking.Solve_Intercept (Turret_Pos, Speed => 30.0, Target_Pos => Trk.Pos,
                           Target_Vel => Trk.Vel, Rate_Hz => 50,
                           Aim_Point => Aim, TTI_Ticks => TTI, Solvable => Ok);
 Gimbal := Tracking.Aim_Rotor (Turret_Pos, Axis_Z, Aim);`
+    },
+    sensor_fusion: {
+      id: "sensor_fusion",
+      label: "Sensor Fusion & Keep-Out",
+      pkg: "SPARKPGA.Sensor_Fusion",
+      filterPkg: "Sensor_Fusion",
+      title: "Multi-Sensor Triangulation & Protected Airspace Alerts",
+      desc: "Powered live by SPARKPGA.Sensor_Fusion: two bearing-only ground stations triangulate an inbound intruder while a radar tracks a safe emerald bypass target concurrently. Exact 64-bit PGA Cyrus-Beck clipping fires an Amber Alert_Predicted_Breach with exact wall Entry_Point before crossing, then escalates to Crimson Alert_Intrusion on entry.",
+      calls: ["Triangulate_Rays", "Trilaterate_3_Anchors", "Make_Box_Zone", "Evaluate_Zone_Threat", "Ingest_Bearing_Pair", "End_Frame"],
+      code:
+`Keep_Out := Sensor_Fusion.Make_Box_Zone ((-4.0, 0.0, -4.0), (4.0, 6.0, 4.0));
+Sensor_Fusion.Begin_Frame (MT, Rate_Hz => 20);
+Sensor_Fusion.Ingest_Position (MT, Radar_Fix, 20, Slot);
+Sensor_Fusion.Ingest_Bearing_Pair (MT, Ray_W, Ray_E, 0.5, 20, Slot, Ok);
+Sensor_Fusion.End_Frame (MT, Keep_Out, Horizon_Ticks => 25, Rate_Hz => 20);`
     }
   };
 
@@ -342,6 +357,62 @@ Gimbal := Tracking.Aim_Rotor (Turret_Pos, Axis_Z, Aim);`
       note: "PID + Mix + DShot combined runs in 89 ns/op (-O3, zero FPU).",
       code: "DS := Control.To_DShot (Control.Mix_X_Quad (0.45, Roll_U, Pitch_U, Yaw_U));",
       demo: "drone"
+    },
+
+    /* ================= SPARKPGA.Sensor_Fusion ================= */
+    {
+      pkg: "Sensor_Fusion",
+      name: "Sensor_Ray_To_World / Closest_Point_On_Ray",
+      sig: "function Sensor_Ray_To_World (Sensor_Pose : Motor; Local_Bearing : Vec3) return Ray;  function Closest_Point_On_Ray (Pt : Point; R : Ray) return Point;",
+      desc: "Transform a camera pixel ray, acoustic DoA, or RF AoA bearing into world space using the sensor's 32-byte PGA Motor, and project 3D points orthogonally onto forward bearing rays.",
+      note: "Zero matrix inversion — composes seamlessly with moving drone/gimbal sensors.",
+      code: "World_Ray := Sensor_Fusion.Sensor_Ray_To_World (Cam_Pose, Local_Dir);",
+      demo: "sensor_fusion"
+    },
+    {
+      pkg: "Sensor_Fusion",
+      name: "Triangulate_Rays",
+      sig: "procedure Triangulate_Rays (R1, R2 : Ray; Position : out Point; Miss_Q : out Quadrance; Valid : out Boolean; Min_Spread : Spread := 0.00390625);",
+      desc: "Exact zero-trig 3D triangulation of two skew bearing rays in front of both sensors. Returns the minimal-distance midpoint plus exact Miss_Q quadrance so callers can reject ghost crossings and near-parallel rays.",
+      note: "Benchmarked at 77 ns/op (-O3, zero FPU).",
+      code: "Sensor_Fusion.Triangulate_Rays (Ray_West, Ray_East, Fix_Pos, Miss_Q, Ok);",
+      demo: "sensor_fusion"
+    },
+    {
+      pkg: "Sensor_Fusion",
+      name: "Trilaterate_3_Anchors",
+      sig: "procedure Trilaterate_3_Anchors (A1, A2, A3 : Point; R1, R2, R3 : Coord; Above_Side : Vec3; Position : out Point; Residual_Q : out Quadrance; Valid : out Boolean);",
+      desc: "Exact zero-trig 3-anchor range trilateration for UWB (DW3000 / Crazyflie Loco), acoustic TDOA, or radar range fixes. Selects the hemisphere along Above_Side and reports max squared residual Residual_Q.",
+      note: "Uses a single integer Int_Sqrt for elevation above the anchor plane.",
+      code: "Sensor_Fusion.Trilaterate_3_Anchors (A1, A2, A3, R1, R2, R3, Axis_Y, Fix, Res_Q, Ok);",
+      demo: "sensor_fusion"
+    },
+    {
+      pkg: "Sensor_Fusion",
+      name: "Protected_Zone / Make_Box_Zone / Add_Plane / Is_Inside_Zone",
+      sig: "function Make_Box_Zone (Min_Pt, Max_Pt : Point) return Protected_Zone;  function Is_Inside_Zone (Z : Protected_Zone; Pt : Point) return Boolean;",
+      desc: "Define convex 3D protected keep-out airspace volumes (up to 12 inward-pointing PGA planes: boxes, corridors, hexagonal domes, frustums) and test containment with exact 64-bit Plane.Eval (P ^ X >= 0).",
+      note: "Zero floating-point boundary ambiguity or NaN failure modes.",
+      code: "Zone : Protected_Zone := Sensor_Fusion.Make_Box_Zone ((-4.0, 0.0, -4.0), (4.0, 6.0, 4.0));\nInside : constant Boolean := Sensor_Fusion.Is_Inside_Zone (Zone, Drone_Pos);",
+      demo: "sensor_fusion"
+    },
+    {
+      pkg: "Sensor_Fusion",
+      name: "Evaluate_Zone_Threat",
+      sig: "procedure Evaluate_Zone_Threat (Z : Protected_Zone; Trk : Tracker_3D; Horizon_Ticks : Positive; Rate_Hz : Sample_Rate_Hz; Alert : out Zone_Alert);",
+      desc: "Combines 3D ABG trajectory prediction with exact 64-bit PGA Cyrus-Beck convex plane clipping: returns Alert_Intrusion if inside, Alert_Predicted_Breach with exact 3D Entry_Point and Ticks_To_Breach if heading into Z, or Alert_Clear.",
+      note: "Benchmarked at 162 ns/op (-O3) for a full 6-plane keep-out box.",
+      code: "Sensor_Fusion.Evaluate_Zone_Threat (Keep_Out, Trk, Horizon_Ticks => 25, Rate_Hz => 20, Alert => A);",
+      demo: "sensor_fusion"
+    },
+    {
+      pkg: "Sensor_Fusion",
+      name: "Multi_Tracker (Create / Begin_Frame / Ingest_Position / Ingest_Bearing / Ingest_Bearing_Pair / End_Frame)",
+      sig: "procedure Ingest_Bearing_Pair (M : in out Multi_Tracker; R1, R2 : Ray; Max_Miss_Q : Quadrance; Rate_Hz : Sample_Rate_Hz; Assigned_Slot : out Track_Slot_Count; Triangulated : out Boolean);",
+      desc: "Zero-heap 16-slot multi-target tracker fusing heterogeneous 3D radar/UWB fixes and bearing-only optical/RF/acoustic rays (gated via exact Quadrance and Wildberger Spread). Manages Tentative/Confirmed/Coasting lifecycles and ranks Protected_Zone threats every frame.",
+      note: "Outputs live Confirmed_Count, Breach_Warning_Count, Intrusion_Count & Highest_Threat_Slot.",
+      code: "Sensor_Fusion.Begin_Frame (MT, 20);\nSensor_Fusion.Ingest_Position (MT, Radar_Pt, 20, Slot);\nSensor_Fusion.Ingest_Bearing_Pair (MT, R1, R2, 0.5, 20, Slot, Ok);\nSensor_Fusion.End_Frame (MT, Keep_Out, 25, 20);",
+      demo: "sensor_fusion"
     }
   ];
 
@@ -351,9 +422,11 @@ Gimbal := Tracking.Aim_Rotor (Turret_Pos, Axis_Z, Aim);`
     { name: "Vec_Spread (RationalTrig)", ns: 17, ops: "~58M ops/sec", note: "Exact sin^2(theta), zero trig/sqrt" },
     { name: "Rotor * Rotor + Renorm",    ns: 28, ops: "~35M ops/sec", note: "Composition + zero-sqrt Newton step" },
     { name: "Motor * Motor",             ns: 53, ops: "~18M ops/sec", note: "Full 32-byte 6-DOF pose composition" },
-    { name: "Tracking.Update (3D ABG)",  ns: 68, ops: "~14M ops/sec", note: "3D predict + quadrance gate + update" },
-    { name: "Control.PID + X-Quad Mix",  ns: 89, ops: "~11M ops/sec", note: "Spin(3) PID + 4-motor DShot mixer" },
-    { name: "Estimators.Update_IMU",     ns: 215, ops: "~4.6M ops/sec", note: "6-DOF Spin(3) fusion + bias observer" }
+    { name: "Tracking.Update (3D ABG)",  ns: 70, ops: "~14M ops/sec", note: "3D predict + quadrance gate + update" },
+    { name: "Sensor_Fusion.Triangulate", ns: 77, ops: "~13M ops/sec", note: "Exact 3D skew-ray triangulation + miss Q" },
+    { name: "Control.PID + X-Quad Mix",  ns: 91, ops: "~11M ops/sec", note: "Spin(3) PID + 4-motor DShot mixer" },
+    { name: "Sensor_Fusion.Zone_Threat", ns: 162, ops: "~6.1M ops/sec", note: "6-plane exact 64-bit predictive breach test" },
+    { name: "Estimators.Update_IMU",     ns: 218, ops: "~4.6M ops/sec", note: "6-DOF Spin(3) fusion + bias observer" }
   ];
 
   /* ---- State ---- */

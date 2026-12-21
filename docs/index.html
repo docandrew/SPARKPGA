@@ -48,8 +48,8 @@
           </p>
           <div class="stat-pills">
             <span class="pill pill-good">0 FPU / SSE Instructions</span>
-            <span class="pill pill-cyan">126 / 126 SPARK Flow Checks</span>
-            <span class="pill pill-gold">570 / 570 Unit Assertions</span>
+            <span class="pill pill-cyan">150 / 150 SPARK Flow Checks</span>
+            <span class="pill pill-gold">675 / 675 Unit Assertions</span>
             <span class="pill">17 ns 3D Rotation (-O3)</span>
           </div>
           <div class="hero-cta">
@@ -121,6 +121,10 @@ P_Local : <span class="kw">constant</span> Point := Apply (Rev (Pose), P_World);
             5. 3D Target Tracker
             <span>ABG Filter &amp; Lead Intercept</span>
           </button>
+          <button class="demo-tab" role="tab" aria-selected="false" data-demo="sensor_fusion">
+            6. Sensor Fusion &amp; Keep-Out
+            <span>Triangulation &amp; Airspace Alerts</span>
+          </button>
         </div>
 
         <div class="showcase-panel">
@@ -155,7 +159,7 @@ P_Local : <span class="kw">constant</span> Point := Apply (Rev (Pose), P_World);
           <div>
             <h2>Interactive API Reference</h2>
             <p class="section-sub">
-              Browse all public types, operators, and procedures across all 7 <code>pragma Pure</code> packages.
+              Browse all public types, operators, and procedures across all 8 <code>pragma Pure</code> packages.
               Click any demo thumbnail to watch the full live capture, or expand any row for copy-ready Ada code.
             </p>
           </div>
@@ -172,6 +176,7 @@ P_Local : <span class="kw">constant</span> Point := Apply (Rev (Pose), P_World);
             <button class="filter-pill" data-pkg="Estimators">Estimators</button>
             <button class="filter-pill" data-pkg="Tracking">Tracking</button>
             <button class="filter-pill" data-pkg="Control">Control</button>
+            <button class="filter-pill" data-pkg="Sensor_Fusion">Sensor_Fusion</button>
           </div>
           <div class="search-wrap">
             <input id="apiSearch" type="search" placeholder="Search API calls, e.g. Rotor, Intercept, Geofence, Spread, DShot..." aria-label="Search API calls">

@@ -24,6 +24,7 @@
 | `SPARKPGA.Estimators` | Zero-trig `Spin(3)` complementary IMU attitude observer (`Update_IMU`) with configurable 16-bit ADC scaling, quadrance gravity trust gate, gyro bias learning, and horizontal magnetometer fusion (`Update_Heading`). |
 | `SPARKPGA.Tracking` | Fixed-point 3D Alpha-Beta-Gamma (`g-h-k`) kinematic tracker with quadrance outlier gating, lookahead `Predict_Position`, `Closing_Speed`, `Aim_Rotor`, and exact quadratic 3D moving-target `Solve_Intercept`. |
 | `SPARKPGA.Control` | Exact 64-bit PGA convex geofence clamping (`Is_Inside_Geofence`, `Clamp_To_Geofence`), `Tilt_For_Accel`, gimbal-lock-free `Spin(3)` `Step_Attitude_PID`, and X-quad mixer (`Mix_X_Quad`, `To_DShot`). |
+| `SPARKPGA.Sensor_Fusion` | Multi-sensor 3D skew-ray `Triangulate_Rays`, 3-anchor `Trilaterate_3_Anchors`, convex 64-bit PGA `Protected_Zone` keep-out airspace with predictive breach alerts (`Evaluate_Zone_Threat`), and zero-heap `Multi_Tracker` fusing 3D fixes & bearing rays. |
 
 ## Quick Start
 

@@ -12,12 +12,14 @@ with SPARKPGA.Motors;     use SPARKPGA.Motors;
 with SPARKPGA.Estimators;
 with SPARKPGA.Tracking;
 with SPARKPGA.Control;
+with SPARKPGA.Sensor_Fusion;
 
 procedure Bench_SPARKPGA is
    package IO  renames Ada.Text_IO;
    package Est renames SPARKPGA.Estimators;
    package Trk renames SPARKPGA.Tracking;
    package Ctl renames SPARKPGA.Control;
+   package Fus renames SPARKPGA.Sensor_Fusion;
 
    Iters : constant := 2_000_000;
 
@@ -147,6 +149,42 @@ begin
       end loop;
       Report ("Control.PID + X-Quad Mix ", N_C, Clock - T0);
       Sink := Sink + I64 (DS.FL);
+   end;
+
+   --  9. Two-Sensor 3D Bearing Triangulation
+   declare
+      R1  : constant Ray := (Start => (-10.0, 0.0, 0.0), Dir => Normalize (10.0, 4.0, 12.0));
+      R2  : Ray          := (Start => ( 10.0, 0.0, 0.0), Dir => Normalize (-10.0, 4.0, 12.0));
+      P   : Point;
+      MQ  : Quadrance := 0.0;
+      Ok  : Boolean;
+      N_F : constant := 500_000;
+   begin
+      T0 := Clock;
+      for I in 1 .. N_F loop
+         R2.Start.X := To_Coord (Raw (R2.Start.X) + (Raw (MQ) mod 3) - 1);
+         Fus.Triangulate_Rays (R1, R2, P, MQ, Ok);
+      end loop;
+      Report ("Sensor_Fusion.Triangulate", N_F, Clock - T0);
+      Sink := Sink + Raw (P.X);
+   end;
+
+   --  10. Exact 64-Bit PGA Keep-Out Airspace Threat Evaluation
+   declare
+      Zone : constant Fus.Protected_Zone :=
+        Fus.Make_Box_Zone ((-5.0, 0.0, -5.0), (5.0, 10.0, 5.0));
+      T    : Trk.Tracker_3D := Trk.Create;
+      Al   : Fus.Zone_Alert;
+      N_Z  : constant := 500_000;
+   begin
+      Trk.Reset (T, (-12.0, 4.0, 0.0), (8.0, 0.0, 0.5));
+      T0 := Clock;
+      for I in 1 .. N_Z loop
+         T.Pos.X := To_Coord (Raw (T.Pos.X) + (if Al.Ticks_To_Breach > 20 then 1 else -1));
+         Fus.Evaluate_Zone_Threat (Zone, T, 50, 20, Al);
+      end loop;
+      Report ("Sensor_Fusion.Zone_Threat", N_Z, Clock - T0);
+      Sink := Sink + Raw (Al.Entry_Point.X);
    end;
 
    if Sink = 123_456_789_012 then

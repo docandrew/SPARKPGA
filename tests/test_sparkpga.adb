@@ -12,6 +12,7 @@ with SPARKPGA.Motors;     use SPARKPGA.Motors;
 with SPARKPGA.Estimators;
 with SPARKPGA.Tracking;
 with SPARKPGA.Control;
+with SPARKPGA.Sensor_Fusion;
 
 procedure Test_SPARKPGA is
    package IO  renames Ada.Text_IO;
@@ -20,6 +21,7 @@ procedure Test_SPARKPGA is
    package Est renames SPARKPGA.Estimators;
    package Trk renames SPARKPGA.Tracking;
    package Ctl renames SPARKPGA.Control;
+   package Fus renames SPARKPGA.Sensor_Fusion;
 
    Passed : Natural := 0;
 
@@ -364,6 +366,140 @@ procedure Test_SPARKPGA is
       end;
    end Test_Control;
 
+   procedure Test_Sensor_Fusion is
+      use type Fus.Zone_Alert_Level;
+      Pos   : Point;
+      MissQ : Quadrance;
+      Ok    : Boolean;
+   begin
+      --  1. Exact 3D Bearing Ray Triangulation (intersecting, skew, parallel, behind)
+      declare
+         S1 : constant Point := (-10.0, 0.0, 0.0);
+         S2 : constant Point := ( 10.0, 0.0, 0.0);
+         T0 : constant Point := (  0.0, 5.0, 10.0);
+         R1 : constant Ray   := (Start => S1, Dir => Normalize (T0 - S1));
+         R2 : constant Ray   := (Start => S2, Dir => Normalize (T0 - S2));
+         --  Skew rays offset by 2.0 in Y -> midpoint at Y=1.0, Miss_Q = 4.0
+         Rs1 : constant Ray  := (Start => (-10.0, 0.0, 0.0), Dir => Axis_X);
+         Rs2 : constant Ray  := (Start => (  0.0, 2.0, -10.0), Dir => Axis_Z);
+         --  Parallel rays must be rejected
+         Rp1 : constant Ray  := (Start => Origin, Dir => Axis_Z);
+         Rp2 : constant Ray  := (Start => (5.0, 0.0, 0.0), Dir => Axis_Z);
+      begin
+         Fus.Triangulate_Rays (R1, R2, Pos, MissQ, Ok);
+         Check (Ok and then Near_Point (Pos, T0, 0.05) and then MissQ < 0.01,
+                "Triangulate_Rays exact crossing");
+
+         Fus.Triangulate_Rays (Rs1, Rs2, Pos, MissQ, Ok);
+         Check (Ok and then Near_Point (Pos, (0.0, 1.0, 0.0), 0.02)
+                and then abs (Raw (MissQ) - Raw (Quadrance'(4.0))) < 50_000_000,
+                "Triangulate_Rays skew midpoint & miss quadrance");
+
+         Fus.Triangulate_Rays (Rp1, Rp2, Pos, MissQ, Ok);
+         Check (not Ok, "Triangulate_Rays rejects parallel rays");
+      end;
+
+      --  2. Exact 3-Anchor UWB / Acoustic Range Trilateration
+      declare
+         A1   : constant Point := ( 0.0, 0.0, 0.0);
+         A2   : constant Point := (10.0, 0.0, 0.0);
+         A3   : constant Point := ( 0.0, 0.0, 10.0);
+         TrueP : constant Point := (3.0, 4.0, 5.0);
+         ResQ : Quadrance;
+      begin
+         Fus.Trilaterate_3_Anchors
+           (A1, A2, A3,
+            Distance (TrueP, A1), Distance (TrueP, A2), Distance (TrueP, A3),
+            Above_Side => Axis_Y,
+            Position   => Pos,
+            Residual_Q => ResQ,
+            Valid      => Ok);
+         Check (Ok and then Near_Point (Pos, TrueP, 0.05) and then ResQ < 0.5,
+                "Trilaterate_3_Anchors 3D fix");
+      end;
+
+      --  3. Exact 64-Bit PGA Protected Airspace (Keep-Out Zone) & Predictive Breach
+      declare
+         Zone  : constant Fus.Protected_Zone :=
+           Fus.Make_Box_Zone ((-5.0, 0.0, -5.0), (5.0, 10.0, 5.0));
+         T_In  : Trk.Tracker_3D := Trk.Create;
+         T_App : Trk.Tracker_3D := Trk.Create;
+         T_Clr : Trk.Tracker_3D := Trk.Create;
+         A_In, A_App, A_Clr : Fus.Zone_Alert;
+      begin
+         Check (Fus.Is_Inside_Zone (Zone, (0.0, 5.0, 0.0)), "Is_Inside_Zone interior");
+         Check (not Fus.Is_Inside_Zone (Zone, (12.0, 5.0, 0.0)), "Is_Inside_Zone exterior");
+
+         Trk.Reset (T_In,  (0.0, 5.0, 0.0), (0.0, 0.0, 0.0));
+         Trk.Reset (T_App, (-15.0, 4.0, 0.0), (10.0, 0.0, 0.0)); --  Enters X=-5 at t=1.0s (50 ticks)
+         Trk.Reset (T_Clr, (-15.0, 4.0, 8.0), (10.0, 0.0, 0.0)); --  Flies past at Z=8 (clear!)
+
+         Fus.Evaluate_Zone_Threat (Zone, T_In,  100, 50, A_In);
+         Fus.Evaluate_Zone_Threat (Zone, T_App, 100, 50, A_App);
+         Fus.Evaluate_Zone_Threat (Zone, T_Clr, 100, 50, A_Clr);
+
+         Check (A_In.Level = Fus.Alert_Intrusion and then A_In.Ticks_To_Breach = 0,
+                "Protected_Zone immediate intrusion alert");
+         Check (A_App.Level = Fus.Alert_Predicted_Breach
+                and then abs (Integer (A_App.Ticks_To_Breach) - 50) <= 1
+                and then Near_Point (A_App.Entry_Point, (-5.0, 4.0, 0.0), 0.05),
+                "Protected_Zone predictive breach exact entry point & countdown");
+         Check (A_Clr.Level = Fus.Alert_Clear,
+                "Protected_Zone safe bypass stays clear");
+      end;
+
+      --  4. Zero-Heap Multi_Tracker Heterogeneous Fusion + Keep-Out Alert Escalation
+      declare
+         Zone   : constant Fus.Protected_Zone :=
+           Fus.Make_Box_Zone ((-4.0, 0.0, -4.0), (4.0, 8.0, 4.0));
+         MT     : Fus.Multi_Tracker := Fus.Create;
+         Hz     : constant Sample_Rate_Hz := 20;
+         Sen1   : constant Point := (-12.0, 0.0, 12.0);
+         Sen2   : constant Point := ( 12.0, 0.0, 12.0);
+         Slot   : Fus.Track_Slot_Count;
+         Tri_Ok : Boolean;
+         Saw_Warning   : Boolean := False;
+         Saw_Intrusion : Boolean := False;
+      begin
+         --  Simulate 45 ticks (2.25 s):
+         --    Target A: safe transit outside zone at Z = -9.0 (3D radar fixes)
+         --    Target B: intruder flying from (-10, 3, 0) at (+4, 0, 0) m/s (triangulated from 2 bearing sensors!)
+         for K in 0 .. 45 loop
+            declare
+               Safe_P : constant Point :=
+                 (To_Coord (Raw (Coord'(-10.0)) + (I64 (K) * Raw (Coord'(4.0))) / I64 (Hz)),
+                  3.0, -9.0);
+               Intr_P : constant Point :=
+                 (To_Coord (Raw (Coord'(-10.0)) + (I64 (K) * Raw (Coord'(4.0))) / I64 (Hz)),
+                  3.0, 0.0);
+               R1 : constant Ray := (Start => Sen1, Dir => Normalize (Intr_P - Sen1));
+               R2 : constant Ray := (Start => Sen2, Dir => Normalize (Intr_P - Sen2));
+            begin
+               Fus.Begin_Frame (MT, Hz);
+               Fus.Ingest_Position (MT, Safe_P, Hz, Slot);
+               Check (Slot /= 0, "Multi_Tracker radar ingest");
+               Fus.Ingest_Bearing_Pair (MT, R1, R2, 0.5, Hz, Slot, Tri_Ok);
+               Check (Tri_Ok and then Slot /= 0, "Multi_Tracker bearing-pair triangulation");
+               Fus.End_Frame (MT, Zone, Horizon_Ticks => 25, Rate_Hz => Hz);
+
+               if MT.Breach_Warning_Count > 0 then
+                  Saw_Warning := True;
+               end if;
+               if MT.Intrusion_Count > 0 then
+                  Saw_Intrusion := True;
+               end if;
+            end;
+         end loop;
+
+         Check (MT.Confirmed_Count = 2, "Multi_Tracker confirmed both targets");
+         Check (Saw_Warning, "Multi_Tracker fired predictive keep-out breach warning");
+         Check (Saw_Intrusion, "Multi_Tracker escalated to active keep-out intrusion");
+         Check (MT.Highest_Threat_Slot /= 0
+                and then MT.Tracks (MT.Highest_Threat_Slot).Alert.Level = Fus.Alert_Intrusion,
+                "Multi_Tracker ranked active intruder as highest threat");
+      end;
+   end Test_Sensor_Fusion;
+
 begin
    Test_Core;
    Test_Geometry;
@@ -371,5 +507,6 @@ begin
    Test_Estimators;
    Test_Tracking;
    Test_Control;
+   Test_Sensor_Fusion;
    IO.Put_Line ("ALL PASS:" & Natural'Image (Passed) & " assertions verified (SPARKPGA).");
 end Test_SPARKPGA;

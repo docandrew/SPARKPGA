@@ -20,9 +20,10 @@ bench:
 	./bin/bench_sparkpga
 
 examples: build
-	$(GPRBUILD) -p -j0 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr example_drone_fc.adb example_target_tracker.adb
+	$(GPRBUILD) -p -j0 -XSPARKPGA_BUILD_MODE=$(BUILD_MODE) -XSPARKPGA_ARCH=$(ARCH) -P sparkpga_tests.gpr example_drone_fc.adb example_target_tracker.adb example_sensor_fusion.adb
 	./bin/example_drone_fc
 	./bin/example_target_tracker
+	./bin/example_sensor_fusion
 
 check-no-fpu: build
 	@echo "Checking obj/$(BUILD_MODE)/*.o for any FPU/SSE/AVX instructions..."
