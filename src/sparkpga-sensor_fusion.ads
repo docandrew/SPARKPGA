@@ -111,6 +111,25 @@ package SPARKPGA.Sensor_Fusion with Pure, SPARK_Mode is
       Rate_Hz       : Sample_Rate_Hz;
       Alert         : out Zone_Alert);
 
+   type Beam_Safety_Result is record
+      Intersects  : Boolean := False; --  True = beam enters Protected_Zone (INTERLOCK TRIP!)
+      Entry_Dist  : Coord   := 0.0;   --  Distance along ray to first entry (0.0 if origin inside)
+      Exit_Dist   : Coord   := 0.0;   --  Distance along ray to exit (capped at Max_Range)
+      Entry_Point : Point   := Origin;
+   end record;
+
+   Beam_Clear : constant Beam_Safety_Result := (others => <>);
+
+   --  Exact 64-bit PGA ray-vs-Protected_Zone laser / beam safety interlock
+   --  (Cyrus-Beck clipping on segment Start -> Advance(Start, Dir, Max_Range)).
+   --  Returns Intersects => True if the beam originates inside Z or crosses any
+   --  face of Z within Max_Range, along with exact entry/exit distances.
+   procedure Check_Ray_Safety
+     (Z         : Protected_Zone;
+      Beam      : Ray;
+      Max_Range : Nonneg_Coord;
+      Result    : out Beam_Safety_Result);
+
    ---------------------------------------------------------------------------
    --  Zero-Heap Fixed-Capacity Multi-Target Tracker & Heterogeneous Fusion
    ---------------------------------------------------------------------------

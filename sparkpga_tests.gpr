@@ -15,7 +15,10 @@ project SPARKPGA_Tests is
       "bench_sparkpga.adb",
       "example_drone_fc.adb",
       "example_target_tracker.adb",
-      "example_sensor_fusion.adb");
+      "example_sensor_fusion.adb",
+      "example_mosquito_zapper.adb",
+      "example_ball_catcher.adb",
+      "example_cnc_welder.adb");
 
    package Compiler is
       for Default_Switches ("Ada") use

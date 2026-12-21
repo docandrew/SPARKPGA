@@ -89,6 +89,38 @@ Sensor_Fusion.Begin_Frame (MT, Rate_Hz => 20);
 Sensor_Fusion.Ingest_Position (MT, Radar_Fix, 20, Slot);
 Sensor_Fusion.Ingest_Bearing_Pair (MT, Ray_W, Ray_E, 0.5, 20, Slot, Ok);
 Sensor_Fusion.End_Frame (MT, Keep_Out, Horizon_Ticks => 25, Rate_Hz => 20);`
+    },
+    mosquito_zapper: {
+      id: "mosquito_zapper",
+      label: "Laser Mosquito Zapper",
+      pkg: "SPARKPGA.Sensor_Fusion · SPARKPGA.Tracking",
+      filterPkg: "Sensor_Fusion",
+      title: "Photonic-Fence Mosquito Tracker & 64-Bit Eye-Safety Interlock",
+      desc: "Powered live by SPARKPGA.Sensor_Fusion + Tracking: stereo IR cameras triangulate a bobbing mosquito in 3D, Aim_Rotor locks the galvo turret onto the predicted lead point (~3.7 nrad resolution), and Check_Ray_Safety enforces a SPARK-proved 64-bit PGA human keep-out cage — cutting the beam at the exact wall Entry_Point the instant the bug passes behind a person, then re-locking cleanly once clear.",
+      calls: ["Ingest_Bearing_Pair", "Predict_Position", "Aim_Rotor", "Make_Box_Zone", "Check_Ray_Safety"],
+      code:
+`Lead_Pt := Tracking.Predict_Position (MT.Tracks (Slot).State, Lead_Ticks => 2, Rate_Hz => 100);
+Beam    := (Start => Turret, Dir => Normalize (Lead_Pt - Turret));
+Galvo_R := Tracking.Aim_Rotor (Turret, Axis_Z, Lead_Pt);
+Sensor_Fusion.Check_Ray_Safety (Human_Box, Beam, Max_Range => 8.0, Result => Safety);
+if not Safety.Intersects then
+   Fire_Pulse (Galvo_R); -- Formally proved clear of human keep-out zone!
+end if;`
+    },
+    ball_catcher: {
+      id: "ball_catcher",
+      label: "Ball-Catching Arm",
+      pkg: "SPARKPGA.Kinematics · SPARKPGA.Tracking",
+      filterPkg: "Kinematics",
+      title: "Parabolic Baseball Intercept & 4-Link Rotor CCD Arm Catch",
+      desc: "Powered live by SPARKPGA.Sensor_Fusion + Tracking + Kinematics: stereo cameras triangulate a pitched baseball flying under gravity, an Alpha-Beta-Gamma filter learns (Pos, Vel, Acc) in pure fixed-point, Predict_Position forecasts the exact catch-plane intercept (amber arc & gold ring), and Kinematics.Solve_CCD_IK drives the 4-link arm's mitt to intercept the ball within 2.4 mm.",
+      calls: ["Triangulate_Rays", "Tracking.Update", "Predict_Position", "Kinematics.Create", "Solve_CCD_IK", "End_Effector"],
+      code:
+`Sensor_Fusion.Triangulate_Rays (Cam_L_Ray, Cam_R_Ray, Meas, Miss_Q, Ok);
+Tracking.Update (Ball_Trk, Meas, Rate_Hz => 100);
+Catch_Pt := Tracking.Predict_Position (Ball_Trk, Lead_Ticks => Rem_Ticks, Rate_Hz => 100);
+Catch_Pt.Z := 0.0;
+Kinematics.Solve_CCD_IK (Arm, Catch_Pt, Iterations => 6, Damping => 0.625);`
     }
   };
 
@@ -407,26 +439,67 @@ Sensor_Fusion.End_Frame (MT, Keep_Out, Horizon_Ticks => 25, Rate_Hz => 20);`
     },
     {
       pkg: "Sensor_Fusion",
+      name: "Check_Ray_Safety",
+      sig: "procedure Check_Ray_Safety (Z : Protected_Zone; Beam : Ray; Max_Range : Nonneg_Coord; Result : out Beam_Safety_Result);",
+      desc: "Exact 64-bit PGA ray-vs-Protected_Zone laser and beam safety interlock. Clips the beam segment against every inward plane of Z and returns Intersects => True plus exact Entry_Dist, Exit_Dist, and Entry_Point if the beam touches or originates inside the keep-out volume.",
+      note: "100% SPARK Silver proved, 137 ns/op (-O3, ~7.3M interlock checks/sec).",
+      code: "Sensor_Fusion.Check_Ray_Safety (Human_Box, Laser_Ray, Max_Range => 8.0, Result => Safety);\nif Safety.Intersects then\n   Hold_Fire;\nend if;",
+      demo: "mosquito_zapper"
+    },
+    {
+      pkg: "Sensor_Fusion",
       name: "Multi_Tracker (Create / Begin_Frame / Ingest_Position / Ingest_Bearing / Ingest_Bearing_Pair / End_Frame)",
       sig: "procedure Ingest_Bearing_Pair (M : in out Multi_Tracker; R1, R2 : Ray; Max_Miss_Q : Quadrance; Rate_Hz : Sample_Rate_Hz; Assigned_Slot : out Track_Slot_Count; Triangulated : out Boolean);",
       desc: "Zero-heap 16-slot multi-target tracker fusing heterogeneous 3D radar/UWB fixes and bearing-only optical/RF/acoustic rays (gated via exact Quadrance and Wildberger Spread). Manages Tentative/Confirmed/Coasting lifecycles and ranks Protected_Zone threats every frame.",
       note: "Outputs live Confirmed_Count, Breach_Warning_Count, Intrusion_Count & Highest_Threat_Slot.",
       code: "Sensor_Fusion.Begin_Frame (MT, 20);\nSensor_Fusion.Ingest_Position (MT, Radar_Pt, 20, Slot);\nSensor_Fusion.Ingest_Bearing_Pair (MT, R1, R2, 0.5, 20, Slot, Ok);\nSensor_Fusion.End_Frame (MT, Keep_Out, 25, 20);",
       demo: "sensor_fusion"
+    },
+
+    /* ================= SPARKPGA.Kinematics ================= */
+    {
+      pkg: "Kinematics",
+      name: "Arm_Chain (Ball_Link / Revolute_Link / Prismatic_Link / Create / Forward_Kinematics / End_Effector_Pose)",
+      sig: "function Revolute_Link (Length : Nonneg_Coord; Axis : Vec3; Max_Tan_Half : Nonneg_Slope := 2.0) return Link_Spec;  function Prismatic_Link (Axis : Vec3; Min_Slide, Max_Slide : Coord; Base_Offset : Point := Origin) return Link_Spec;",
+      desc: "Zero-heap serial kinematic chain (1..8 links) supporting 3-DOF spherical ball joints, 1-DOF revolute hinges, and 1-DOF prismatic linear slides (CNC gantries & quills). Forward_Kinematics composes exact 32-byte PGA Motors for every joint frame.",
+      note: "Mix joint kinds freely to model 5-axis CNC mills, 6-DOF welding arms, SCARA, or gimbals.",
+      code: "CNC := Kinematics.Create (Motors.Identity, 5,\n  [1 => Prismatic_Link (Axis_X, -200.0, 200.0), 2 => Prismatic_Link (Axis_Y, -200.0, 200.0),\n   3 => Prismatic_Link (Axis_Z, -150.0, 150.0), 4 => Revolute_Link_Offset (Origin, Axis_Y, 3.99),\n   5 => Revolute_Link_Offset (Origin, Axis_X, 1.5), others => Ball_Link (0.0)]);",
+      demo: "ball_catcher"
+    },
+    {
+      pkg: "Kinematics",
+      name: "Project_Twist / Orientation_Error_Spread",
+      sig: "function Project_Twist (R : Rotor; Axis : Vec3) return Rotor;  function Orientation_Error_Spread (Current, Target : Rotor) return Spread;",
+      desc: "Exact zero-trig Geometric Algebra Swing-Twist projection extracting the pure 1-DOF rotation about any unit hinge Axis, plus Wildberger Rational Trigonometry sin^2(err/2) orientation convergence metric.",
+      note: "Zero acos, zero atan2, zero gimbal lock.",
+      code: "Hinge_R := Kinematics.Project_Twist (Raw_Rotor, Axis_Y);\nOri_Err := Kinematics.Orientation_Error_Spread (End_Effector_Pose (Arm).R, Goal_Rot);",
+      demo: "arm_ik"
+    },
+    {
+      pkg: "Kinematics",
+      name: "Solve_CCD_IK / Solve_CCD_IK_Pose",
+      sig: "procedure Solve_CCD_IK (Chain : in out Arm_Chain; Target : Point; Iterations : IK_Iterations := 6; Damping : Gain_Unit := 0.625);  procedure Solve_CCD_IK_Pose (Chain : in out Arm_Chain; Target_Pose : Motor; Iterations : IK_Iterations := 10; Damping : Gain_Unit := 0.625; Orientation_Weight : Gain_Unit := 0.5);",
+      desc: "Zero-trig Cyclic Coordinate Descent IK for 3D position targeting (Solve_CCD_IK) or full 6-DOF position + desired tool/wrist orientation (Solve_CCD_IK_Pose). Respects every joint's Ball/Revolute/Prismatic axis and mechanical travel stops.",
+      note: "Benchmarked at 557 ns/op (4-link position IK) and 918 ns/op (6-DOF all-revolute welding arm pose IK).",
+      code: "Seam_Pose := Motors.From_Pose (Seam_Point, Torch_Rotor);\nKinematics.Solve_CCD_IK_Pose (Welder, Seam_Pose, Iterations => 16, Damping => 0.75, Orientation_Weight => 0.0);",
+      demo: "ball_catcher"
     }
   ];
 
   const BENCHMARKS = [
     { name: "Plane.Eval (64-bit exact)", ns: 11, ops: "~90M ops/sec", note: "Exact 2^-44 PGA outer product P ^ X" },
-    { name: "Vec_Spread (RationalTrig)", ns: 16, ops: "~62M ops/sec", note: "Exact sin^2(theta), zero trig/sqrt" },
-    { name: "Rotor.Apply (Point)",       ns: 17, ops: "~58M ops/sec", note: "Full 3D sandwich rotation R * P * ~R" },
-    { name: "Rotor * Rotor + Renorm",    ns: 30, ops: "~33M ops/sec", note: "Composition + zero-sqrt Newton step" },
-    { name: "Motor * Motor",             ns: 50, ops: "~20M ops/sec", note: "Full 32-byte 6-DOF pose composition" },
-    { name: "Tracking.Update (3D ABG)",  ns: 65, ops: "~15M ops/sec", note: "3D predict + quadrance gate + update" },
-    { name: "Sensor_Fusion.Triangulate", ns: 75, ops: "~13M ops/sec", note: "Exact 3D skew-ray triangulation + miss Q" },
-    { name: "Control.PID + X-Quad Mix",  ns: 88, ops: "~11M ops/sec", note: "Spin(3) PID + 4-motor DShot mixer" },
-    { name: "Sensor_Fusion.Zone_Threat", ns: 163, ops: "~6.1M ops/sec", note: "6-plane exact 64-bit predictive breach test" },
-    { name: "Estimators.Update_IMU",     ns: 217, ops: "~4.6M ops/sec", note: "6-DOF Spin(3) fusion + bias observer" }
+    { name: "Vec_Spread (RationalTrig)", ns: 17, ops: "~58M ops/sec", note: "Exact sin^2(theta), zero trig/sqrt" },
+    { name: "Rotor.Apply (Point)",       ns: 18, ops: "~55M ops/sec", note: "Full 3D sandwich rotation R * P * ~R" },
+    { name: "Rotor * Rotor + Renorm",    ns: 33, ops: "~30M ops/sec", note: "Composition + zero-sqrt Newton step" },
+    { name: "Motor * Motor",             ns: 51, ops: "~19M ops/sec", note: "Full 32-byte 6-DOF pose composition" },
+    { name: "Tracking.Update (3D ABG)",  ns: 72, ops: "~14M ops/sec", note: "3D predict + quadrance gate + update" },
+    { name: "Sensor_Fusion.Triangulate", ns: 80, ops: "~12M ops/sec", note: "Exact 3D skew-ray triangulation + miss Q" },
+    { name: "Control.PID + X-Quad Mix",  ns: 94, ops: "~10M ops/sec", note: "Spin(3) PID + 4-motor DShot mixer" },
+    { name: "Sensor_Fusion.Ray_Safety",  ns: 134, ops: "~7.4M ops/sec", note: "6-plane 64-bit laser safety interlock" },
+    { name: "Sensor_Fusion.Zone_Threat", ns: 176, ops: "~5.6M ops/sec", note: "6-plane exact 64-bit predictive breach test" },
+    { name: "Estimators.Update_IMU",     ns: 245, ops: "~4.0M ops/sec", note: "6-DOF Spin(3) fusion + bias observer" },
+    { name: "Kinematics.CCD_IK (4-lnk)", ns: 557, ops: "~1.79M ops/sec", note: "4-link zero-trig rotor IK + cone limits" },
+    { name: "Kinematics.6DOF_Weld_IK",   ns: 918, ops: "~1.09M ops/sec", note: "6-DOF revolute arm position + wrist pose" }
   ];
 
   /* ---- State ---- */

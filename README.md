@@ -11,7 +11,7 @@
 - **Deterministic & bare-metal friendly**: compiles with `-mgeneral-regs-only` (verified zero x87/SSE/AVX instructions), requiring no FPU hardware or FPU context save/restore in ISRs or microcontrollers (STM32, Crazyflie, RP2040, RISC-V RV32IM, CuBit OS).
 - **No Euler angles, no gimbal lock, no `atan2`/`acos` in hot paths**: rotations use `Spin(3)` rotors (`R = S + E23*e23 + E31*e31 + E12*e12`), rigid poses use 32-byte PGA motors (`M = R + eps*T`), and shortest-arc alignment uses exact `R ~ (1 + a·b) - (a × b)`!
 - **Exact 64-bit geometry**: `Coord` (`16.16`) squares to a 100% bit-exact 64-bit `Quadrance` (`32.32`), and `Plane ^ Point` (`Unit * Coord`) evaluates to a 100% bit-exact 64-bit `Signed_Dist` (`20.44`).
-- **Formally proved (SPARK Silver) & overflow-safe**: **1,385 / 1,385** GNATprove checks proved across all 8 packages (153 flow + 1,232 proof — initialization, non-aliasing, absence of run-time errors, loop termination, and contracts, with **0 unproved VCs** and **0 `pragma Assume`**; only the 10 one-line `Raw`/`To_*` `'Integer_Value`/`'Fixed_Value` leaf conversions use `SPARK_Mode => Off`). All constructors saturate cleanly to representable fixed-point bounds.
+- **Formally proved (SPARK Silver) & overflow-safe**: **1,505 / 1,505** GNATprove checks proved across all 9 packages (168 flow + 1,337 proof — initialization, non-aliasing, absence of run-time errors, loop termination, and contracts, with **0 unproved VCs** and **0 `pragma Assume`**; only the 10 one-line `Raw`/`To_*` `'Integer_Value`/`'Fixed_Value` leaf conversions use `SPARK_Mode => Off`). All constructors saturate cleanly to representable fixed-point bounds.
 
 ## Package Overview
 
@@ -24,7 +24,8 @@
 | `SPARKPGA.Estimators` | Zero-trig `Spin(3)` complementary IMU attitude observer (`Update_IMU`) with configurable 16-bit ADC scaling, quadrance gravity trust gate, gyro bias learning, and horizontal magnetometer fusion (`Update_Heading`). |
 | `SPARKPGA.Tracking` | Fixed-point 3D Alpha-Beta-Gamma (`g-h-k`) kinematic tracker with quadrance outlier gating, lookahead `Predict_Position`, `Closing_Speed`, `Aim_Rotor`, and exact quadratic 3D moving-target `Solve_Intercept`. |
 | `SPARKPGA.Control` | Exact 64-bit PGA convex geofence clamping (`Is_Inside_Geofence`, `Clamp_To_Geofence`), `Tilt_For_Accel`, gimbal-lock-free `Spin(3)` `Step_Attitude_PID`, and X-quad mixer (`Mix_X_Quad`, `To_DShot`). |
-| `SPARKPGA.Sensor_Fusion` | Multi-sensor 3D skew-ray `Triangulate_Rays`, 3-anchor `Trilaterate_3_Anchors`, convex 64-bit PGA `Protected_Zone` keep-out airspace with predictive breach alerts (`Evaluate_Zone_Threat`), and zero-heap `Multi_Tracker` fusing 3D fixes & bearing rays. |
+| `SPARKPGA.Sensor_Fusion` | Multi-sensor 3D skew-ray `Triangulate_Rays`, 3-anchor `Trilaterate_3_Anchors`, convex 64-bit PGA `Protected_Zone` keep-out airspace with predictive breach alerts (`Evaluate_Zone_Threat`) & ray/laser safety interlock (`Check_Ray_Safety`), and zero-heap `Multi_Tracker`. |
+| `SPARKPGA.Kinematics` | Zero-heap serial kinematic chains (`Ball_Link`, `Revolute_Link`, `Prismatic_Link`, up to 8 links), 32-byte PGA `Forward_Kinematics`, exact GA Swing-Twist `Project_Twist`, position IK (`Solve_CCD_IK`), and full 6-DOF position + tool/wrist orientation IK (`Solve_CCD_IK_Pose`) for CNC milling & welding robots. |
 
 ## Quick Start
 

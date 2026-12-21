@@ -334,6 +334,87 @@ package body SPARKPGA.Sensor_Fusion with SPARK_Mode is
       end;
    end Evaluate_Zone_Threat;
 
+   procedure Check_Ray_Safety
+     (Z         : Protected_Zone;
+      Beam      : Ray;
+      Max_Range : Nonneg_Coord;
+      Result    : out Beam_Safety_Result)
+   is
+      A       : constant Point := Beam.Start;
+      B       : constant Point := Advance (Beam.Start, Beam.Dir, Max_Range);
+      Scale30 : constant I64   := 2**30;
+      T_Enter : Param_30       := 0;
+      T_Exit  : Param_30       := Scale30;
+   begin
+      Result := Beam_Clear;
+      if Z.Count = 0 then
+         return;
+      end if;
+
+      for I in 1 .. Z.Count loop
+         declare
+            DA    : constant I64 := Raw (Eval (Z.Planes (I), A)) / 2;
+            DB    : constant I64 := Raw (Eval (Z.Planes (I), B)) / 2;
+            Den   : I64          := DA - DB;
+            Num   : I64          := DA;
+            T_Hit : I64;
+         begin
+            if DA < 0 and then DB < 0 then
+               return;
+            elsif DA < 0 and then DB >= 0 then
+               Den := -Den;
+               Num := -Num;
+               while Den > 2**32 or else abs Num > 2**32 loop
+                  pragma Loop_Variant
+                    (Decreases => (if Den >= abs Num then Den else abs Num));
+                  pragma Loop_Invariant (Den >= 0 and then Num >= 0);
+                  Den := Den / 2;
+                  Num := Num / 2;
+               end loop;
+               if Den > 0 then
+                  T_Hit := Clamp_I64 ((Num * Scale30) / Den, 0, Scale30);
+                  if T_Hit > T_Enter then
+                     T_Enter := Param_30 (T_Hit);
+                  end if;
+               end if;
+            elsif DA >= 0 and then DB < 0 then
+               while Den > 2**32 or else abs Num > 2**32 loop
+                  pragma Loop_Variant
+                    (Decreases => (if Den >= abs Num then Den else abs Num));
+                  pragma Loop_Invariant (Den >= 0 and then Num >= 0);
+                  Den := Den / 2;
+                  Num := Num / 2;
+               end loop;
+               if Den > 0 then
+                  T_Hit := Clamp_I64 ((Num * Scale30) / Den, 0, Scale30);
+                  if T_Hit < T_Exit then
+                     T_Exit := Param_30 (T_Hit);
+                  end if;
+               end if;
+            end if;
+            if T_Enter > T_Exit then
+               return;
+            end if;
+         end;
+      end loop;
+
+      declare
+         DX  : constant Raw_Delta_Coord := Raw (B.X) - Raw (A.X);
+         DY  : constant Raw_Delta_Coord := Raw (B.Y) - Raw (A.Y);
+         DZ  : constant Raw_Delta_Coord := Raw (B.Z) - Raw (A.Z);
+         Rng : constant Raw_Coord       := Raw (Max_Range);
+      begin
+         Result :=
+           (Intersects  => True,
+            Entry_Dist  => To_Coord ((Rng * T_Enter) / Scale30),
+            Exit_Dist   => To_Coord ((Rng * T_Exit) / Scale30),
+            Entry_Point =>
+              (X => To_Coord (Raw (A.X) + (DX * T_Enter) / Scale30),
+               Y => To_Coord (Raw (A.Y) + (DY * T_Enter) / Scale30),
+               Z => To_Coord (Raw (A.Z) + (DZ * T_Enter) / Scale30)));
+      end;
+   end Check_Ray_Safety;
+
    ---------------------------------------------------------------------------
    --  Multi-Target Tracker & Heterogeneous Sensor Fusion
    ---------------------------------------------------------------------------

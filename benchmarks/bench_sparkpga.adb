@@ -13,6 +13,7 @@ with SPARKPGA.Estimators;
 with SPARKPGA.Tracking;
 with SPARKPGA.Control;
 with SPARKPGA.Sensor_Fusion;
+with SPARKPGA.Kinematics;
 
 procedure Bench_SPARKPGA is
    package IO  renames Ada.Text_IO;
@@ -20,6 +21,7 @@ procedure Bench_SPARKPGA is
    package Trk renames SPARKPGA.Tracking;
    package Ctl renames SPARKPGA.Control;
    package Fus renames SPARKPGA.Sensor_Fusion;
+   package Kin renames SPARKPGA.Kinematics;
 
    Iters : constant := 2_000_000;
 
@@ -185,6 +187,68 @@ begin
       end loop;
       Report ("Sensor_Fusion.Zone_Threat", N_Z, Clock - T0);
       Sink := Sink + Raw (Al.Entry_Point.X);
+   end;
+
+   --  11. Exact 64-Bit PGA Laser / Beam Safety Interlock
+   declare
+      Human : constant Fus.Protected_Zone :=
+        Fus.Make_Box_Zone ((-1.0, 0.0, -1.0), (1.0, 2.0, 1.0));
+      Beam  : Ray := (Start => (-5.0, 1.0, 0.0), Dir => Normalize (5.0, 0.2, 0.1));
+      Res   : Fus.Beam_Safety_Result;
+      N_B   : constant := 500_000;
+   begin
+      T0 := Clock;
+      for I in 1 .. N_B loop
+         Beam.Start.Y := To_Coord (Raw (Beam.Start.Y) + (if Res.Intersects then 1 else -1));
+         Fus.Check_Ray_Safety (Human, Beam, 12.0, Res);
+      end loop;
+      Report ("Sensor_Fusion.Ray_Safety ", N_B, Clock - T0);
+      Sink := Sink + Raw (Res.Entry_Dist);
+   end;
+
+   --  12. 4-Link Zero-Trig Rotor CCD Inverse Kinematics (4 iters)
+   declare
+      Specs : constant Kin.Link_Spec_Array :=
+        [1 => Kin.Ball_Link (1.2, 1.5),
+         2 => Kin.Ball_Link (1.0, 1.5),
+         3 => Kin.Ball_Link (0.8, 1.5),
+         4 => Kin.Ball_Link (0.6, 1.5),
+         others => Kin.Ball_Link (0.0, 1.0)];
+      Arm   : Kin.Arm_Chain := Kin.Create (SPARKPGA.Motors.Identity, 4, Specs);
+      Tgt   : Point := (1.5, 1.6, 0.8);
+      N_K   : constant := 100_000;
+   begin
+      T0 := Clock;
+      for I in 1 .. N_K loop
+         Tgt.Z := To_Coord (Raw (Tgt.Z) + (if I mod 2 = 0 then 64 else -64));
+         Kin.Solve_CCD_IK (Arm, Tgt, Iterations => 4, Damping => 0.625);
+      end loop;
+      Report ("Kinematics.CCD_IK (4-lnk)", N_K, Clock - T0);
+      Sink := Sink + Raw (Kin.End_Effector (Arm).X);
+   end;
+
+   --  13. 6-DOF All-Revolute Industrial Welding Arm Pose IK (4 iters)
+   declare
+      Weld_Specs : constant Kin.Link_Spec_Array :=
+        [1 => Kin.Revolute_Link (0.4, Axis_Y, 3.99),
+         2 => Kin.Revolute_Link (1.2, Axis_X, 2.5),
+         3 => Kin.Revolute_Link (1.0, Axis_X, 2.5),
+         4 => Kin.Revolute_Link_Offset (Origin, Axis_Y, 3.99),
+         5 => Kin.Revolute_Link_Offset (Origin, Axis_X, 2.5),
+         6 => Kin.Revolute_Link_Offset (Origin, Axis_Z, 3.99),
+         others => Kin.Ball_Link (0.0, 1.0)];
+      Welder : Kin.Arm_Chain := Kin.Create (SPARKPGA.Motors.Identity, 6, Weld_Specs);
+      Pose   : Motor := From_Pose ((0.8, 1.3, 1.0), From_Axis_Turn (Axis_X, Degrees_To_Turn (45)));
+      N_W    : constant := 100_000;
+   begin
+      T0 := Clock;
+      for I in 1 .. N_W loop
+         Pose := From_Pose ((To_Coord (Raw (Coord'(0.8)) + (if I mod 2 = 0 then 32 else -32)),
+                             1.3, 1.0), Pose.R);
+         Kin.Solve_CCD_IK_Pose (Welder, Pose, Iterations => 4, Damping => 0.75, Orientation_Weight => 0.0);
+      end loop;
+      Report ("Kinematics.6DOF_Weld_IK  ", N_W, Clock - T0);
+      Sink := Sink + Raw (Kin.End_Effector (Welder).X);
    end;
 
    if Sink = 123_456_789_012 then

@@ -1,6 +1,6 @@
 ------------------------------------------------------------------------------
 --  SPARKPGA Comprehensive Test Suite
---  Exercises all 7 packages and asserts mathematical & control invariants.
+--  Exercises all 9 packages and asserts mathematical & control invariants.
 ------------------------------------------------------------------------------
 pragma Ada_2022;
 with Ada.Text_IO;
@@ -13,6 +13,7 @@ with SPARKPGA.Estimators;
 with SPARKPGA.Tracking;
 with SPARKPGA.Control;
 with SPARKPGA.Sensor_Fusion;
+with SPARKPGA.Kinematics;
 
 procedure Test_SPARKPGA is
    package IO  renames Ada.Text_IO;
@@ -22,6 +23,7 @@ procedure Test_SPARKPGA is
    package Trk renames SPARKPGA.Tracking;
    package Ctl renames SPARKPGA.Control;
    package Fus renames SPARKPGA.Sensor_Fusion;
+   package Kin renames SPARKPGA.Kinematics;
 
    Passed : Natural := 0;
 
@@ -498,7 +500,138 @@ procedure Test_SPARKPGA is
                 and then MT.Tracks (MT.Highest_Threat_Slot).Alert.Level = Fus.Alert_Intrusion,
                 "Multi_Tracker ranked active intruder as highest threat");
       end;
+
+      --  Ray-vs-Protected_Zone laser / beam safety interlock
+      declare
+         Human : constant Fus.Protected_Zone :=
+           Fus.Make_Box_Zone ((-2.0, 0.0, -2.0), (2.0, 4.0, 2.0));
+         Res   : Fus.Beam_Safety_Result;
+      begin
+         --  Beam hitting human keep-out box at X = -2 (distance 6 .. 10)
+         Fus.Check_Ray_Safety (Human, ((-8.0, 2.0, 0.0), Axis_X), 20.0, Res);
+         Check (Res.Intersects, "Check_Ray_Safety trips interlock on intersecting beam");
+         Check (Near_Coord (Res.Entry_Dist, 6.0, 0.02), "Check_Ray_Safety entry distance = 6");
+         Check (Near_Coord (Res.Exit_Dist, 10.0, 0.02), "Check_Ray_Safety exit distance = 10");
+         Check (Near_Coord (Res.Entry_Point.X, -2.0, 0.02), "Check_Ray_Safety entry X = -2");
+
+         --  Same beam stopped before box (Max_Range = 5.0)
+         Fus.Check_Ray_Safety (Human, ((-8.0, 2.0, 0.0), Axis_X), 5.0, Res);
+         Check (not Res.Intersects, "Check_Ray_Safety clear when Max_Range stops short");
+
+         --  Beam aimed safely above box
+         Fus.Check_Ray_Safety (Human, ((-8.0, 5.0, 0.0), Axis_X), 20.0, Res);
+         Check (not Res.Intersects, "Check_Ray_Safety clear on safe overhead beam");
+
+         --  Beam originating inside keep-out zone
+         Fus.Check_Ray_Safety (Human, ((0.0, 2.0, 0.0), Axis_X), 20.0, Res);
+         Check (Res.Intersects and then Near_Coord (Res.Entry_Dist, 0.0, 0.01)
+                and then Near_Coord (Res.Exit_Dist, 2.0, 0.02),
+                "Check_Ray_Safety trips when origin is inside zone");
+      end;
    end Test_Sensor_Fusion;
+
+   procedure Test_Kinematics is
+      --  1. 4-Link spherical ball-joint arm (position IK)
+      Specs : constant Kin.Link_Spec_Array :=
+        [1 => Kin.Ball_Link (1.2, 1.5),
+         2 => Kin.Ball_Link (1.0, 1.5),
+         3 => Kin.Ball_Link (0.9, 1.5),
+         4 => Kin.Ball_Link (0.7, 1.5),
+         others => Kin.Ball_Link (0.0, 1.0)];
+      Arm   : Kin.Arm_Chain := Kin.Create (Mot.Identity, 4, Specs);
+      Tgt   : constant Point := (1.8, 1.9, 1.1);
+   begin
+      Check (Near_Coord (Kin.Max_Reach (Arm), 3.8, 0.01), "Kinematics Max_Reach = 3.8");
+      Check (Near_Coord (Kin.End_Effector (Arm).Y, 3.8, 0.01), "Kinematics rest tip Y = 3.8");
+
+      Kin.Solve_CCD_IK (Arm, Tgt, Iterations => 10, Damping => 0.75);
+      Check (Point_Quadrance (Kin.End_Effector (Arm), Tgt) < 0.01,
+             "Kinematics CCD IK reaches 3D target within 0.1");
+
+      --  Verify exact rigid link lengths are preserved after IK
+      for I in 1 .. Arm.Num_Links loop
+         Check (Near_Coord (Distance (Arm.Joint_Pos (I), Arm.Joint_Pos (I + 1)),
+                            Distance (Origin, Specs (I).Offset), 0.02),
+                "Kinematics rigid link length preserved");
+      end loop;
+
+      --  Out-of-reach target saturates cleanly at <= Max_Reach
+      Kin.Solve_CCD_IK (Arm, (12.0, 2.0, 0.0), Iterations => 8, Damping => 0.75);
+      Check (Distance (Origin, Kin.End_Effector (Arm)) <= 3.85,
+             "Kinematics unreachable target bounded by Max_Reach");
+
+      Kin.Reset_Pose (Arm);
+      Check (Near_Coord (Kin.End_Effector (Arm).Y, 3.8, 0.01), "Kinematics Reset_Pose restores upright");
+
+      --  2. Swing-Twist projection & Orientation_Error_Spread
+      declare
+         R_Y    : constant Rotor := From_Axis_Turn (Axis_Y, Degrees_To_Turn (60));
+         R_Mix  : constant Rotor := Renormalize (R_Y * From_Axis_Turn (Axis_X, Degrees_To_Turn (30)));
+         Tw_Y   : constant Rotor := Kin.Project_Twist (R_Mix, Axis_Y);
+      begin
+         --  Pure Y-twist must have zero E23 (X) and E12 (Z) bivector components!
+         Check (abs Tw_Y.E23 < 0.001 and then abs Tw_Y.E12 < 0.001,
+                "Project_Twist zeroes off-axis bivector components");
+         Check (Kin.Orientation_Error_Spread (R_Y, R_Y) < 0.0001,
+                "Orientation_Error_Spread(R, R) == 0");
+         Check (abs (Kin.Orientation_Error_Spread (Rot.Identity, From_Axis_Turn (Axis_Y, Quarter_Turn)) - 0.5) < 0.002,
+                "Orientation_Error_Spread(90 deg) == sin^2(45 deg) == 0.5");
+      end;
+
+      --  3. 5-Axis CNC Milling Machine (3 Prismatic X/Y/Z + 2 Revolute C/A spindle head)
+      declare
+         CNC_Specs : constant Kin.Link_Spec_Array :=
+           [1 => Kin.Prismatic_Link (Axis_X, -10.0, 10.0),
+            2 => Kin.Prismatic_Link (Axis_Y, -10.0, 10.0),
+            3 => Kin.Prismatic_Link (Axis_Z, -10.0, 10.0),
+            4 => Kin.Revolute_Link_Offset (Origin, Axis_Y, 3.99),
+            5 => Kin.Revolute_Link_Offset (Origin, Axis_X, 1.5),
+            others => Kin.Ball_Link (0.0, 1.0)];
+         CNC       : Kin.Arm_Chain := Kin.Create (Mot.Identity, 5, CNC_Specs);
+         Tool_Rot  : constant Rotor :=
+           Renormalize (From_Axis_Turn (Axis_Y, Degrees_To_Turn (35))
+                        * From_Axis_Turn (Axis_X, Degrees_To_Turn (25)));
+         Tool_Pose : constant Motor := From_Pose ((3.5, -2.25, 4.75), Tool_Rot);
+      begin
+         Kin.Solve_CCD_IK_Pose (CNC, Tool_Pose, Iterations => 10, Damping => 0.875, Orientation_Weight => 0.5);
+         Check (Point_Quadrance (Kin.End_Effector (CNC), (3.5, -2.25, 4.75)) < 0.001,
+                "5-axis CNC gantry reaches exact 3D tool position");
+         Check (Kin.Orientation_Error_Spread (Kin.End_Effector_Pose (CNC).R, Tool_Rot) < 0.001,
+                "5-axis CNC rotary head matches desired spindle orientation");
+         Check (Near_Coord (CNC.Joint_Slides (1), 3.5, 0.02)
+                and then Near_Coord (CNC.Joint_Slides (2), -2.25, 0.02)
+                and then Near_Coord (CNC.Joint_Slides (3), 4.75, 0.02),
+                "5-axis CNC prismatic slides report exact X/Y/Z axis positions");
+      end;
+
+      --  4. 6-DOF All-Revolute Welding Robot Arm (waist + shoulder + elbow + 3-axis spherical wrist)
+      declare
+         Weld_Specs : constant Kin.Link_Spec_Array :=
+           [1 => Kin.Revolute_Link (0.4, Axis_Y, 3.99),          --  Waist yaw
+            2 => Kin.Revolute_Link (1.2, Axis_X, 2.5),           --  Shoulder pitch
+            3 => Kin.Revolute_Link (1.0, Axis_X, 2.5),           --  Elbow pitch
+            4 => Kin.Revolute_Link_Offset (Origin, Axis_Y, 3.99),--  Wrist roll
+            5 => Kin.Revolute_Link_Offset (Origin, Axis_X, 2.5), --  Wrist pitch
+            6 => Kin.Revolute_Link_Offset (Origin, Axis_Z, 3.99),--  Flange twist
+            others => Kin.Ball_Link (0.0, 1.0)];
+         Welder     : Kin.Arm_Chain := Kin.Create (Mot.Identity, 6, Weld_Specs);
+         Seam_Rot   : constant Rotor :=
+           Renormalize (From_Axis_Turn (Axis_Y, Degrees_To_Turn (40))
+                        * From_Axis_Turn (Axis_X, Degrees_To_Turn (55)));
+         Seam_Pose  : constant Motor := From_Pose ((0.75, 1.35, 1.05), Seam_Rot);
+      begin
+         Kin.Solve_CCD_IK_Pose (Welder, Seam_Pose, Iterations => 16, Damping => 0.75, Orientation_Weight => 0.0);
+         Check (Point_Quadrance (Kin.End_Effector (Welder), (0.75, 1.35, 1.05)) < 0.01,
+                "6-DOF revolute welding arm reaches 3D seam position");
+         Check (Kin.Orientation_Error_Spread (Kin.End_Effector_Pose (Welder).R, Seam_Rot) < 0.01,
+                "6-DOF revolute wrist locks desired torch orientation");
+         --  Verify every revolute joint stayed strictly on its hinge axis!
+         Check (abs Welder.Joint_Rotors (1).E23 < 0.002 and then abs Welder.Joint_Rotors (1).E12 < 0.002,
+                "Welding arm waist revolute stays strictly on Axis_Y");
+         Check (abs Welder.Joint_Rotors (2).E31 < 0.002 and then abs Welder.Joint_Rotors (2).E12 < 0.002,
+                "Welding arm shoulder revolute stays strictly on Axis_X");
+      end;
+   end Test_Kinematics;
 
 begin
    Test_Core;
@@ -508,5 +641,6 @@ begin
    Test_Tracking;
    Test_Control;
    Test_Sensor_Fusion;
+   Test_Kinematics;
    IO.Put_Line ("ALL PASS:" & Natural'Image (Passed) & " assertions verified (SPARKPGA).");
 end Test_SPARKPGA;
