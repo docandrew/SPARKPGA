@@ -1,0 +1,64 @@
+------------------------------------------------------------------------------
+--  SPARKPGA — Zero-FPU, Zero-Heap SPARK/Ada 2022 3D PGA & Rational Trig Core
+--  SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+------------------------------------------------------------------------------
+library project SPARKPGA is
+
+   type Build_Mode_Type is ("development", "release", "prove");
+   Build_Mode : Build_Mode_Type := external ("SPARKPGA_BUILD_MODE", "development");
+
+   type Library_Kind_Type is ("static", "relocatable");
+   Library_Type : Library_Kind_Type := external ("LIBRARY_TYPE", "static");
+
+   type Target_Arch_Type is ("x86_64", "aarch64", "arm", "riscv", "generic");
+   Target_Arch : Target_Arch_Type := external ("SPARKPGA_ARCH", "x86_64");
+
+   for Languages       use ("Ada");
+   for Library_Name    use "sparkpga";
+   for Library_Kind    use Library_Type;
+   for Source_Dirs     use ("src");
+   for Object_Dir      use "obj/" & Build_Mode;
+   for Library_Dir     use "lib/" & Build_Mode;
+   for Create_Missing_Dirs use "True";
+
+   Common_Switches :=
+     ("-gnat2022",
+      "-gnatwa",
+      "-gnatwJ",
+      "-gnatyy",
+      "-gnatyM110",
+      "-gnaty-st",
+      "-gnatf");
+
+   No_FPU_Switches := ();
+   case Target_Arch is
+      when "x86_64" =>
+         No_FPU_Switches := ("-mgeneral-regs-only");
+      when "aarch64" =>
+         No_FPU_Switches := ("-mgeneral-regs-only");
+      when others =>
+         No_FPU_Switches := ();
+   end case;
+
+   package Compiler is
+      case Build_Mode is
+         when "development" =>
+            for Default_Switches ("Ada") use
+              Common_Switches & No_FPU_Switches & ("-O2", "-g", "-gnata", "-gnatVa");
+         when "release" =>
+            for Default_Switches ("Ada") use
+              Common_Switches & No_FPU_Switches & ("-O3", "-gnatp");
+         when "prove" =>
+            for Default_Switches ("Ada") use
+              Common_Switches & ("-O2", "-gnata");
+      end case;
+   end Compiler;
+
+   package Prove is
+      for Proof_Switches ("Ada") use
+        ("--level=2",
+         "--timeout=30",
+         "--checks-as-errors=off");
+   end Prove;
+
+end SPARKPGA;

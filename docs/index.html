@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SPARKPGA — Zero-FPU Ada 2022 3D PGA &amp; Rational Trig Interactive Docs</title>
+  <meta name="description" content="Interactive API documentation and live CAD playground demos for SPARKPGA: zero-FPU, zero-heap SPARK/Ada 2022 3D Projective Geometric Algebra, Rational Trigonometry, estimation, tracking, and geometric control.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-cube" aria-hidden="true"></span>
+        <span class="brand-name">SPARKPGA</span>
+        <span class="brand-ver">v0.1.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#demos">Live Demos</a>
+        <a href="#api">API Table</a>
+        <a href="#types">Fixed-Point Types</a>
+        <a href="#benchmarks">Benchmarks</a>
+      </nav>
+      <div class="topbar-actions">
+        <button id="themeToggle" class="btn btn-subtle" type="button" aria-label="Toggle light or dark theme">
+          Light Theme
+        </button>
+        <a class="btn btn-primary" href="https://github.com/docandrew/SPARKPGA" target="_blank" rel="noopener">
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">SPARK / Ada 2022 &middot; Zero FPU &middot; Zero Heap &middot; pragma Pure</div>
+          <h1>Deterministic 3D Math Without Floating Point.</h1>
+          <p class="lead">
+            <strong>SPARKPGA</strong> brings 3D Projective Geometric Algebra
+            (<code>&#8477;<sub>3,0,1</sub></code>), Wildberger Rational Trigonometry,
+            <code>Spin(3)</code> IMU attitude fusion, 3D target tracking, lead-intercept guidance,
+            and exact 64-bit geofencing to bare-metal flight controllers and real-time Ada systems —
+            using <strong>pure integer &amp; fixed-point arithmetic</strong>.
+          </p>
+          <div class="stat-pills">
+            <span class="pill pill-good">0 FPU / SSE Instructions</span>
+            <span class="pill pill-cyan">126 / 126 SPARK Flow Checks</span>
+            <span class="pill pill-gold">570 / 570 Unit Assertions</span>
+            <span class="pill">17 ns 3D Rotation (-O3)</span>
+          </div>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#api">Explore Interactive API Table</a>
+            <a class="btn btn-subtle" href="#demos">Watch CAD Playground Captures</a>
+          </div>
+        </div>
+        <div class="hero-card">
+          <div class="code-card-head">
+            <span>Quick Start &mdash; 32-Byte Rigid Pose &amp; Exact Inverse</span>
+            <button class="copy-btn" type="button" data-copy-target="quickstartCode">Copy</button>
+          </div>
+<pre id="quickstartCode"><code><span class="kw">with</span> SPARKPGA;          <span class="kw">use</span> SPARKPGA;
+<span class="kw">with</span> SPARKPGA.Geometry; <span class="kw">use</span> SPARKPGA.Geometry;
+<span class="kw">with</span> SPARKPGA.Rotors;   <span class="kw">use</span> SPARKPGA.Rotors;
+<span class="kw">with</span> SPARKPGA.Motors;   <span class="kw">use</span> SPARKPGA.Motors;
+
+<span class="cm">-- Rotate 90 deg around +Y and translate (10, 2, -4)</span>
+Pose : <span class="kw">constant</span> Motor :=
+  From_Pose ((10.0, 2.0, -4.0), From_Axis_Turn (Axis_Y, Quarter_Turn));
+
+P_World : <span class="kw">constant</span> Point := Apply (Pose, (1.0, 0.0, 0.0));
+P_Local : <span class="kw">constant</span> Point := Apply (Rev (Pose), P_World); <span class="cm">-- Exact inverse!</span></code></pre>
+          <div class="install-bar">
+            <code>nix develop -c make all</code>
+            <span class="sep">&middot;</span>
+            <code>alr build</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive CAD Playground Demo Showcase -->
+    <section id="demos" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2>Captured Directly From the Zero-FPU Ada CAD Playground</h2>
+            <p class="section-sub">
+              Every frame below was rasterized by the pure fixed-point Ada PGA engine (640&times;380, zero FPU/GPU).
+              Switch demos or click any row in the API table below to inspect how each operation works in action.
+            </p>
+          </div>
+          <div class="playback-toggle">
+            <button id="motionToggle" class="btn btn-subtle" type="button" aria-pressed="true">
+              Pause Animation
+            </button>
+          </div>
+        </div>
+
+        <div class="demo-tabs" role="tablist" aria-label="CAD Playground Demos">
+          <button class="demo-tab active" role="tab" aria-selected="true" data-demo="slicer">
+            1. CAD Plane Slicer
+            <span>Geometry &amp; Exact Meet</span>
+          </button>
+          <button class="demo-tab" role="tab" aria-selected="false" data-demo="arm_ik">
+            2. 4-Link Robot Arm IK
+            <span>Spin(3) Rotors &amp; Slope Clamp</span>
+          </button>
+          <button class="demo-tab" role="tab" aria-selected="false" data-demo="physics">
+            3. 7-Body OBB Physics
+            <span>32-Byte Motors &amp; Reversion</span>
+          </button>
+          <button class="demo-tab" role="tab" aria-selected="false" data-demo="drone">
+            4. Spin(3) Drone &amp; Geofence
+            <span>Estimators &amp; Geometric PID</span>
+          </button>
+          <button class="demo-tab" role="tab" aria-selected="false" data-demo="tracker">
+            5. 3D Target Tracker
+            <span>ABG Filter &amp; Lead Intercept</span>
+          </button>
+        </div>
+
+        <div class="showcase-panel">
+          <div class="showcase-media-wrap">
+            <img id="showcaseImg" src="media/slicer.webp" alt="Zero-FPU Ada PGA CAD Plane Slicer demo" width="640" height="380">
+            <div class="media-badge" id="showcaseBadge">LIVE ANIMATED CAPTURE &middot; ZERO-FPU ADA</div>
+          </div>
+          <div class="showcase-info">
+            <div class="showcase-pkg" id="showcasePkg">SPARKPGA &middot; SPARKPGA.Geometry</div>
+            <h3 id="showcaseTitle">Exact 64-Bit PGA Plane Slicer</h3>
+            <p id="showcaseDesc"></p>
+            <div class="showcase-calls" id="showcaseCalls"></div>
+            <div class="code-card-head mini">
+              <span>Ada 2022 Usage</span>
+              <button class="copy-btn" type="button" data-copy-target="showcaseCode">Copy</button>
+            </div>
+            <pre id="showcaseCode"><code></code></pre>
+            <div class="showcase-footer">
+              <button id="filterByDemoBtn" class="btn btn-subtle" type="button">
+                Filter API Table to This Package
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive API Reference Table -->
+    <section id="api" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2>Interactive API Reference</h2>
+            <p class="section-sub">
+              Browse all public types, operators, and procedures across all 7 <code>pragma Pure</code> packages.
+              Click any demo thumbnail to watch the full live capture, or expand any row for copy-ready Ada code.
+            </p>
+          </div>
+          <div class="api-count" id="apiCount">Showing all calls</div>
+        </div>
+
+        <div class="api-toolbar">
+          <div class="filter-pills" id="pkgFilters" role="group" aria-label="Filter by package">
+            <button class="filter-pill active" data-pkg="all">All Packages</button>
+            <button class="filter-pill" data-pkg="SPARKPGA">SPARKPGA</button>
+            <button class="filter-pill" data-pkg="Geometry">Geometry</button>
+            <button class="filter-pill" data-pkg="Rotors">Rotors</button>
+            <button class="filter-pill" data-pkg="Motors">Motors</button>
+            <button class="filter-pill" data-pkg="Estimators">Estimators</button>
+            <button class="filter-pill" data-pkg="Tracking">Tracking</button>
+            <button class="filter-pill" data-pkg="Control">Control</button>
+          </div>
+          <div class="search-wrap">
+            <input id="apiSearch" type="search" placeholder="Search API calls, e.g. Rotor, Intercept, Geofence, Spread, DShot..." aria-label="Search API calls">
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="api-table">
+            <thead>
+              <tr>
+                <th style="width: 30%;">API Call &amp; Signature</th>
+                <th style="width: 48%;">How to Use It</th>
+                <th style="width: 22%;">Visual Demo</th>
+              </tr>
+            </thead>
+            <tbody id="apiTableBody"></tbody>
+          </table>
+          <div id="apiEmpty" class="api-empty" hidden>
+            No API calls matched your search. Try clearing the search box or switching to <strong>All Packages</strong>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Numeric Types Table -->
+    <section id="types" class="section">
+      <div class="container">
+        <h2>Fixed-Point &amp; Modular Numeric Types</h2>
+        <p class="section-sub">
+          Strong Ada scalar types let the compiler enforce domain boundaries while saturating constructors protect flight-critical loops from overflow.
+        </p>
+        <div class="table-wrap">
+          <table class="compact-table">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Format</th>
+                <th>Size</th>
+                <th>Range</th>
+                <th>Resolution (Small)</th>
+                <th>Primary Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Coord</code></td>
+                <td>Signed 16.16</td>
+                <td>32-bit</td>
+                <td><code>-32,767.0 .. +32,767.0</code></td>
+                <td><code>2<sup>-16</sup></code> (~15.3 &mu;m in metres)</td>
+                <td>3D positions, velocities, accelerations, plane offset <code>D</code></td>
+              </tr>
+              <tr>
+                <td><code>Unit</code></td>
+                <td>Signed 4.28</td>
+                <td>32-bit</td>
+                <td><code>-7.999999 .. +7.999999</code></td>
+                <td><code>2<sup>-28</sup></code> (~3.7 &times; 10<sup>-9</sup>)</td>
+                <td>Rotor components, unit normals, throttle &amp; filter weights</td>
+              </tr>
+              <tr>
+                <td><code>Spread</code></td>
+                <td>Unsigned 2.30</td>
+                <td>32-bit</td>
+                <td><code>0.0 .. 1.0</code></td>
+                <td><code>2<sup>-30</sup></code> (~9.3 &times; 10<sup>-10</sup>)</td>
+                <td>Wildberger Spread (<code>sin&sup2;&theta;</code>) &amp; Cross (<code>cos&sup2;&theta;</code>)</td>
+              </tr>
+              <tr>
+                <td><code>Quadrance</code></td>
+                <td>Unsigned 32.32</td>
+                <td>64-bit</td>
+                <td><code>0.0 .. 2,147,483,647.0</code></td>
+                <td><code>2<sup>-32</sup></code> (bit-exact <code>Coord&sup2;</code>)</td>
+                <td>Squared Euclidean distance, range gates, outlier rejection</td>
+              </tr>
+              <tr>
+                <td><code>Signed_Dist</code></td>
+                <td>Signed 20.44</td>
+                <td>64-bit</td>
+                <td><code>-500,000.0 .. +500,000.0</code></td>
+                <td><code>2<sup>-44</sup></code> (bit-exact <code>Unit * Coord</code>)</td>
+                <td>Exact 64-bit PGA plane sidedness &amp; geofence evaluation</td>
+              </tr>
+              <tr>
+                <td><code>Turn</code></td>
+                <td>Modular 16-bit</td>
+                <td>16-bit</td>
+                <td><code>0 .. 65,535</code> (1 turn = &tau;)</td>
+                <td><code>0.0055&deg;</code> (branch-free wrap)</td>
+                <td>Cyclic angles, headings, bearings (<code>Quarter_Turn = 16384</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Benchmarks -->
+    <section id="benchmarks" class="section">
+      <div class="container">
+        <h2>Zero-FPU Throughput Benchmarks (<code>-O3 -mgeneral-regs-only</code>)</h2>
+        <p class="section-sub">
+          Measured on Linux x86_64 single-threaded via <code>make bench</code> (pure general-purpose integer registers, verified zero x87/SSE/AVX instructions via <code>objdump -d</code>).
+        </p>
+        <div class="bench-grid" id="benchGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>SPARKPGA</strong> &mdash; Zero-FPU, zero-heap SPARK/Ada 2022 3D PGA &amp; Rational Trigonometry.
+      </div>
+      <div>
+        Licensed under Apache-2.0 WITH LLVM-exception &middot; Built for bare-metal robotics, flight control &amp; CuBit OS.
+      </div>
+    </div>
+  </footer>
+
+  <!-- Interactive Demo Lightbox Modal -->
+  <div id="demoModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" data-close-modal="true"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <span class="modal-pkg" id="modalPkg"></span>
+          <h3 id="modalTitle"></h3>
+        </div>
+        <button class="btn btn-subtle" type="button" data-close-modal="true" aria-label="Close modal">
+          Close [Esc]
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-media">
+          <img id="modalImg" src="" alt="" width="640" height="380">
+        </div>
+        <div class="modal-details">
+          <p id="modalDesc"></p>
+          <div class="code-card-head mini">
+            <span>Usage Example</span>
+            <button class="copy-btn" type="button" data-copy-target="modalCode">Copy</button>
+          </div>
+          <pre id="modalCode"><code></code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

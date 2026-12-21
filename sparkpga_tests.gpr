@@ -1,0 +1,28 @@
+------------------------------------------------------------------------------
+--  SPARKPGA — Test Suite, Benchmarks & Examples Project
+------------------------------------------------------------------------------
+with "sparkpga.gpr";
+
+project SPARKPGA_Tests is
+
+   for Languages   use ("Ada");
+   for Source_Dirs use ("tests", "benchmarks", "examples");
+   for Object_Dir  use "obj/tests";
+   for Exec_Dir    use "bin";
+   for Create_Missing_Dirs use "True";
+   for Main use
+     ("test_sparkpga.adb",
+      "bench_sparkpga.adb",
+      "example_drone_fc.adb",
+      "example_target_tracker.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-O2", "-g", "-gnata", "-gnatwa", "-gnatwB", "-gnatwJ");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-Es");
+   end Binder;
+
+end SPARKPGA_Tests;

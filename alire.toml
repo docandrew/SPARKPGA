@@ -1,0 +1,35 @@
+name = "sparkpga"
+description = "Zero-FPU, zero-heap SPARK/Ada 2022 3D Projective Geometric Algebra, Rational Trigonometry, estimation, tracking, and geometric control library"
+version = "0.1.0"
+
+authors = ["Jon Andrew"]
+maintainers = ["Jon Andrew <jon@cubitos.org>"]
+maintainers-logins = ["docandrew"]
+licenses = "Apache-2.0 WITH LLVM-exception"
+website = "https://github.com/docandrew/SPARKPGA"
+tags = [
+   "spark",
+   "ada2022",
+   "pga",
+   "geometric-algebra",
+   "rational-trigonometry",
+   "fixed-point",
+   "zero-fpu",
+   "embedded",
+   "robotics",
+   "flight-control",
+   "tracking"
+]
+
+project-files = ["sparkpga.gpr"]
+
+[configuration]
+disabled = true
+
+[build-switches]
+"*".ada_version = "Ada2022"
+"*".compile_checks = "none"
+development.optimization = ["-O2"]
+development.contracts = "Yes"
+release.optimization = ["-O3"]
+release.contracts = "No"
